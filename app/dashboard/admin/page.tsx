@@ -1,7 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import Navbar from '@/components/Navbar';
 import EmployeeManagement from '@/components/admin/EmployeeManagement';
@@ -40,14 +39,11 @@ export default async function SuperAdminDashboardPage() {
     data: { user: authUser },
   } = await supabase.auth.getUser();
 
-  const cookieStore = await cookies();
-  const isCapture = cookieStore.get('humai-capture-user')?.value === 'super_admin';
-
-  if (!authUser && !isCapture) {
+  if (!authUser) {
     redirect('/login');
   }
 
-  const targetUserId = authUser?.id || '505cd64e-1e84-43c2-a623-a67f24af3144';
+  const targetUserId = authUser.id;
 
   const { data: userProfile } = await supabase
     .from('users')
@@ -56,11 +52,11 @@ export default async function SuperAdminDashboardPage() {
     .single();
 
   // If profile not found (RLS blocked or orphaned auth user), send back to login
-  if (!userProfile && !isCapture) {
+  if (!userProfile) {
     redirect('/login');
   }
 
-  if (userProfile && !userProfile.tenant_id && !isCapture) {
+  if (!userProfile.tenant_id) {
     redirect('/onboarding');
   }
 

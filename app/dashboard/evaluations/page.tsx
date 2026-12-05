@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { createClient } from '@/lib/supabase/client';
 import { UserProfile } from '@/lib/types/database';
@@ -35,6 +36,7 @@ interface EvaluationItem {
 }
 
 export default function EvaluationsPage() {
+  const router = useRouter();
   const { isRtl } = useLanguage();
   const supabase = createClient();
 
@@ -67,7 +69,13 @@ export default function EvaluationsPage() {
     const {
       data: { user: authUser },
     } = await supabase.auth.getUser();
-    const effectiveUserId = authUser?.id || '505cd64e-1e84-43c2-a623-a67f24af3144';
+    if (!authUser) {
+      router.push('/login');
+      setLoading(false);
+      return;
+    }
+
+    const effectiveUserId = authUser.id;
 
     // 1. Profile
     const { data: profile } = await supabase

@@ -54,7 +54,12 @@ export default function AttendanceMonitorPage() {
         data: { user: authUser },
       } = await supabase.auth.getUser();
 
-      const targetUserId = authUser?.id || '505cd64e-1e84-43c2-a623-a67f24af3144';
+      if (!authUser) {
+        router.push('/login');
+        return;
+      }
+
+      const targetUserId = authUser.id;
 
       const { data: profile } = await supabase
         .from('users')

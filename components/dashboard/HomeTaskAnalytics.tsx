@@ -48,15 +48,25 @@ export default function HomeTaskAnalytics() {
       setLoading(true);
       try {
         const { data: { user } } = await supabase.auth.getUser();
-        const effectiveUserId = user?.id || '505cd64e-1e84-43c2-a623-a67f24af3144';
+        if (!user) {
+          setProgressList([]);
+          setLoading(false);
+          return;
+        }
 
         const { data: profile } = await supabase
           .from('users')
           .select('tenant_id')
-          .eq('id', effectiveUserId)
+          .eq('id', user.id)
           .single();
 
-        const tenantId = profile?.tenant_id || 'ee8bd58c-26c6-4c36-a6dc-70672ad249b1';
+        if (!profile?.tenant_id) {
+          setProgressList([]);
+          setLoading(false);
+          return;
+        }
+
+        const tenantId = profile.tenant_id;
 
         // Fetch targets in this tenant with explicit foreign key to avoid PostgREST ambiguity
         const { data: targets } = await supabase

@@ -215,8 +215,7 @@ function OnboardingContent() {
         data: { user },
       } = await supabase.auth.getUser();
 
-      const isCapture = typeof document !== 'undefined' && document.cookie.includes('humai-capture-user=super_admin');
-      const effectiveUserId = user?.id || (isCapture ? '505cd64e-1e84-43c2-a623-a67f24af3144' : null);
+      const effectiveUserId = user?.id || null;
 
       if (!effectiveUserId) {
         setTokenValid(false);

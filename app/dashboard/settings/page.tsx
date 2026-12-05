@@ -205,13 +205,12 @@ export default function SettingsHubPage() {
         data: { user: authUser },
       } = await supabase.auth.getUser();
 
-      const isCapture = typeof document !== 'undefined' && document.cookie.includes('humai-capture-user=super_admin');
-      const effectiveUserId = authUser?.id || (isCapture ? '505cd64e-1e84-43c2-a623-a67f24af3144' : null);
-
-      if (!effectiveUserId) {
+      if (!authUser) {
         router.push('/login');
         return;
       }
+
+      const effectiveUserId = authUser.id;
 
       const { data: profile } = await supabase
         .from('users')
