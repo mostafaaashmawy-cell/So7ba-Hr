@@ -1,7 +1,12 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import {
+  EMPLOYEE_DOCUMENTS_BUCKET,
+  employeeDocumentObjectPath,
+  resolveEmployeeDocumentUrl,
+} from '@/lib/supabase/employeeDocuments';
 import {
   Upload,
   FileText,
@@ -11,7 +16,6 @@ import {
   Trash2,
   Eye,
   RefreshCw,
-  Image as ImageIcon,
 } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
 
@@ -47,10 +51,24 @@ export default function DocumentUploader({
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  const isImage = (url: string) => {
-    return /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(url) || url.includes('image');
-  };
+  const storedPath = employeeDocumentObjectPath(currentUrl);
+  const isImage = /\.(jpg|jpeg|png|webp|gif|svg)(\?|$)/i.test(storedPath || currentUrl || '');
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!currentUrl) {
+      setPreviewUrl(null);
+      return;
+    }
+    resolveEmployeeDocumentUrl(supabase, currentUrl).then((url) => {
+      if (!cancelled) setPreviewUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUrl, supabase]);
 
   const handleUpload = async (file: File) => {
     if (!file) return;
@@ -64,28 +82,32 @@ export default function DocumentUploader({
     setUploading(true);
     setErrorMsg(null);
 
+    if (!tenantId || !userId) {
+      setUploading(false);
+      setErrorMsg(
+        isRtl
+          ? 'احفظ الموظف أولاً ثم ارفع المستند إلى مجلده'
+          : 'Save the employee first, then upload the document into their folder'
+      );
+      return;
+    }
+
     try {
-      const fileExt = file.name.split('.').pop() || 'png';
-      const cleanTenant = tenantId || 'default-org';
-      const cleanUser = userId || 'unassigned';
+      const fileExt = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
       const timestamp = Date.now();
-      const filePath = `${cleanTenant}/${cleanUser}/${documentType}_${timestamp}.${fileExt}`;
+      const filePath = `${tenantId}/${userId}/${documentType}_${timestamp}.${fileExt}`;
 
       const { data, error } = await supabase.storage
-        .from('employee-documents')
+        .from(EMPLOYEE_DOCUMENTS_BUCKET)
         .upload(filePath, file, {
           cacheControl: '3600',
-          upsert: true,
+          upsert: false,
         });
 
       if (error) throw error;
 
-      // Obtain public URL
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('employee-documents').getPublicUrl(data.path);
-
-      onUrlChange(publicUrl);
+      // Persist the object path. The preview signs it on demand.
+      onUrlChange(data.path);
     } catch (err: unknown) {
       console.error('Storage upload error:', err);
       const msg = err instanceof Error ? err.message : 'Upload failed';
@@ -144,11 +166,11 @@ export default function DocumentUploader({
       {currentUrl ? (
         <div className="flex items-center justify-between p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            {isImage(currentUrl) ? (
+            {isImage && previewUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={currentUrl}
-                alt={labelEn}
+                src={previewUrl}
+                alt={isRtl ? labelAr : labelEn}
                 className="w-12 h-12 object-cover rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100"
               />
             ) : (
@@ -160,28 +182,36 @@ export default function DocumentUploader({
               <span className="text-xs font-bold text-slate-900 dark:text-white truncate block">
                 {documentType}.pdf / img
               </span>
-              <a
-                href={currentUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[10px] text-emerald-600 hover:underline inline-flex items-center gap-1 font-semibold"
-              >
-                <Eye className="w-3 h-3" /> {isRtl ? 'عرض الملف' : 'View full file'}
-              </a>
+              {previewUrl ? (
+                <a
+                  href={previewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10px] text-emerald-600 hover:underline inline-flex items-center gap-1 font-semibold"
+                >
+                  <Eye className="w-3 h-3" /> {isRtl ? 'عرض الملف' : 'View full file'}
+                </a>
+              ) : (
+                <span className="text-[10px] text-slate-400 font-semibold">
+                  {isRtl ? 'تعذر فتح رابط الملف' : 'File link unavailable'}
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <a
-              href={currentUrl}
-              download
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
-              title="Download"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </a>
+            {previewUrl ? (
+              <a
+                href={previewUrl}
+                download
+                target="_blank"
+                rel="noopener noreferrer"
+                className="p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+                title={isRtl ? 'تنزيل' : 'Download'}
+              >
+                <Download className="w-3.5 h-3.5" />
+              </a>
+            ) : null}
             {!readOnly && (
               <button
                 type="button"

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { createClient } from '@/lib/supabase/client';
 import { UserProfile } from '@/lib/types/database';
+import { directoryById, listTenantDirectory } from '@/lib/supabase/tenantDirectory';
 import {
   Star,
   FileText,
@@ -129,15 +130,34 @@ export default function EvaluationsPage() {
           setEvalList([]);
         }
       } else {
-        // Employee role: strictly read-only for own evaluations
+        // Employee role: strictly read-only for own evaluations.
+        // Reviewer names come from the safe directory, not the users table.
         setTeamMembers([]);
-        const { data: evals } = await supabase
-          .from('evaluations')
-          .select('*, user:users!user_id(full_name), reviewer:users!evaluated_by(full_name)')
-          .eq('tenant_id', profile.tenant_id)
-          .eq('user_id', effectiveUserId)
-          .order('month', { ascending: false });
-        if (evals) setEvalList(evals as unknown as EvaluationItem[]);
+        const [evalsResult, directory] = await Promise.all([
+          supabase
+            .from('evaluations')
+            .select('*')
+            .eq('tenant_id', profile.tenant_id)
+            .eq('user_id', effectiveUserId)
+            .order('month', { ascending: false }),
+          listTenantDirectory(supabase).catch((directoryErr: unknown) => {
+            console.error('Could not load coworker directory for reviewer names:', directoryErr);
+            return [];
+          }),
+        ]);
+        const evals = evalsResult.data;
+        if (evals) {
+          const byId = directoryById(directory);
+          setEvalList(
+            (evals as EvaluationItem[]).map((item) => ({
+              ...item,
+              user: { full_name: byId.get(item.user_id)?.full_name || profile.full_name },
+              reviewer: item.evaluated_by
+                ? { full_name: byId.get(item.evaluated_by)?.full_name || '' }
+                : undefined,
+            }))
+          );
+        }
       }
     }
     setLoading(false);

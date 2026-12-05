@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { TenantSettings } from '@/lib/types/database';
+import { resolveEmployeeDocumentUrl } from '@/lib/supabase/employeeDocuments';
 
 interface SettingsContextType {
   settings: TenantSettings | null;
@@ -72,7 +73,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         }
         if (tenantRes.data) {
           setCompanyName(tenantRes.data.name || null);
-          setCompanyLogo(tenantRes.data.logo_url || null);
+          const storedLogo = tenantRes.data.logo_url || null;
+          const visibleLogo = storedLogo
+            ? await resolveEmployeeDocumentUrl(supabase, storedLogo)
+            : null;
+          setCompanyLogo(visibleLogo);
         }
       }
     } catch (err) {
