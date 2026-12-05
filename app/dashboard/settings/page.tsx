@@ -32,6 +32,12 @@ import {
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import Link from 'next/link';
+import {
+  EMPLOYEE_DOCUMENTS_BUCKET,
+  canonicalEmployeeDocumentRef,
+  employeeDocumentObjectPath,
+  resolveEmployeeDocumentUrl,
+} from '@/lib/supabase/employeeDocuments';
 
 const DAYS_OF_WEEK = [
   { key: 'Sunday', label: 'Sunday / الأحد' },
@@ -104,7 +110,28 @@ export default function SettingsHubPage() {
 
   // Company Logo
   const [companyLogoUrl, setCompanyLogoUrl] = useState<string>('');
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [logoSigning, setLogoSigning] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!companyLogoUrl.trim()) {
+      setLogoPreviewUrl(null);
+      setLogoSigning(false);
+      return;
+    }
+    setLogoSigning(true);
+    resolveEmployeeDocumentUrl(supabase, companyLogoUrl).then((url) => {
+      if (!cancelled) {
+        setLogoPreviewUrl(url);
+        setLogoSigning(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [companyLogoUrl, supabase]);
 
   // Company Industry
   const [industry, setIndustry] = useState('Organization');
@@ -294,11 +321,8 @@ export default function SettingsHubPage() {
           .eq('id', profile.tenant_id)
           .maybeSingle();
 
-        if (tenantData?.logo_url) {
-          setCompanyLogoUrl(tenantData.logo_url);
-        } else if ((settings as any)?.logo_url) {
-          setCompanyLogoUrl((settings as any).logo_url);
-        }
+        const storedLogo = tenantData?.logo_url || (settings as { logo_url?: string | null })?.logo_url || '';
+        setCompanyLogoUrl(canonicalEmployeeDocumentRef(storedLogo) || '');
 
         // Fetch Shifts
         const { data: shiftsData } = await supabase
@@ -560,7 +584,7 @@ export default function SettingsHubPage() {
         { mins: Number(lateTier2Mins || 30), deduction: Number(lateTier2Deduction ?? 0.5) },
         { mins: Number(lateTier3Mins || 60), deduction: Number(lateTier3Deduction ?? 1.0) },
       ],
-      logo_url: companyLogoUrl.trim() || null,
+      logo_url: canonicalEmployeeDocumentRef(companyLogoUrl),
       updated_at: new Date().toISOString(),
     };
 
@@ -574,7 +598,7 @@ export default function SettingsHubPage() {
       // Update tenant logo_url
       await supabase
         .from('tenants')
-        .update({ logo_url: companyLogoUrl.trim() || null })
+        .update({ logo_url: canonicalEmployeeDocumentRef(companyLogoUrl) })
         .eq('id', currentUser.tenant_id);
 
       // Log to audit trail
@@ -1839,13 +1863,15 @@ export default function SettingsHubPage() {
                 <div className="flex flex-col sm:flex-row items-center gap-6">
                   {/* Logo Preview */}
                   <div className="w-32 h-32 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 flex flex-col items-center justify-center p-2 relative overflow-hidden shadow-xs shrink-0">
-                    {companyLogoUrl ? (
+                    {logoPreviewUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
-                        src={companyLogoUrl}
-                        alt="Company Logo"
+                        src={logoPreviewUrl}
+                        alt={isRtl ? 'شعار الشركة' : 'Company Logo'}
                         className="w-full h-full object-contain"
                       />
+                    ) : logoSigning ? (
+                      <RefreshCw className="w-6 h-6 animate-spin text-emerald-600" />
                     ) : (
                       <div className="text-center p-2">
                         <Building2 className="w-8 h-8 text-slate-400 mx-auto mb-1" />
@@ -1860,10 +1886,10 @@ export default function SettingsHubPage() {
                   <div className="flex-1 space-y-3 w-full">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        {isRtl ? 'رابط الشعار المباشر (Logo Image URL)' : 'Direct Logo Image URL'}
+                        {isRtl ? 'مسار الشعار أو رابط خارجي' : 'Logo path or external image URL'}
                       </label>
                       <input
-                        type="url"
+                        type="text"
                         value={companyLogoUrl}
                         onChange={(e) => setCompanyLogoUrl(e.target.value)}
                         placeholder="https://example.com/logo.png"
@@ -1885,28 +1911,23 @@ export default function SettingsHubPage() {
                             if (!file || !currentUser?.tenant_id) return;
                             setUploadingLogo(true);
                             try {
-                              const fileExt = file.name.split('.').pop();
-                              const fileName = `tenant-${currentUser.tenant_id}-${Date.now()}.${fileExt}`;
+                              const fileExt = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+                              const filePath = `${currentUser.tenant_id}/branding/logo_${Date.now()}.${fileExt}`;
                               const { error: uploadErr } = await supabase.storage
-                                .from('employee-documents')
-                                .upload(fileName, file, { upsert: true });
+                                .from(EMPLOYEE_DOCUMENTS_BUCKET)
+                                .upload(filePath, file, { upsert: false });
 
                               if (uploadErr) throw uploadErr;
 
-                              const { data: publicData } = supabase.storage
-                                .from('employee-documents')
-                                .getPublicUrl(fileName);
+                              setCompanyLogoUrl(filePath);
 
-                              setCompanyLogoUrl(publicData.publicUrl);
-
-                              // Immediately persist logo to database
                               await supabase
                                 .from('tenants')
-                                .update({ logo_url: publicData.publicUrl })
+                                .update({ logo_url: filePath })
                                 .eq('id', currentUser.tenant_id);
                               await supabase
                                 .from('tenant_settings')
-                                .update({ logo_url: publicData.publicUrl })
+                                .update({ logo_url: filePath })
                                 .eq('tenant_id', currentUser.tenant_id);
 
                               setMsg({ text: isRtl ? 'تم رفع وحفظ الشعار بنجاح!' : 'Logo uploaded and saved successfully!', error: false });
@@ -1937,10 +1958,17 @@ export default function SettingsHubPage() {
                         </button>
                       )}
                     </div>
+                    {!logoSigning && companyLogoUrl && !logoPreviewUrl && employeeDocumentObjectPath(companyLogoUrl) && (
+                      <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                        {isRtl
+                          ? 'الشعار المحفوظ ليس داخل مجلد الشركة الخاص. أعد رفعه ليُحفظ بشكل خاص.'
+                          : 'The saved logo is outside the private company folder. Upload it again.'}
+                      </p>
+                    )}
                     <p className="text-[11px] text-slate-400">
                       {isRtl
-                        ? 'الصيغ المدعومة: PNG, JPG, SVG, WEBP (الحد الأقصى للحجم: 5 ميجابايت). يُفضل استخدام خلفية شفافة.'
-                        : 'Supported formats: PNG, JPG, SVG, WEBP (Max 5MB). Transparent background recommended.'}
+                        ? 'الصيغ المدعومة: PNG, JPG, WEBP (الحد الأقصى للحجم: 5 ميجابايت). الشعار المرفوع يُحفظ خاصاً ويُعرض برابط مؤقت لمدة ساعة. يمكن أيضاً لصق رابط صورة خارجي.'
+                        : 'Supported formats: PNG, JPG, WEBP (Max 5MB). Uploaded logos stay private and are shown with a one-hour link. An external image URL still works.'}
                     </p>
                   </div>
                 </div>

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { RefreshCw, ArrowLeftRight, CheckCircle2, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { UserProfile, ShiftSwapRequestRecord } from '@/lib/types/database';
+import { directoryById, listTenantDirectory } from '@/lib/supabase/tenantDirectory';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { getCairoDateString } from '@/lib/utils/dateUtils';
 
@@ -28,27 +29,37 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
 
   const loadData = async () => {
     try {
-      // 1. Fetch Colleagues in Tenant
-      const { data: users } = await supabase
-        .from('users')
-        .select('id, full_name, job_title, shift_id, shift:shifts(*)')
-        .eq('tenant_id', tenantId)
-        .neq('id', userId);
+      // Names come from the tenant directory (no salary, bank, or national id).
+      const directory = await listTenantDirectory(supabase);
+      const byId = directoryById(directory);
+      const teammates = directory
+        .filter((person) => person.id !== userId)
+        .map((person) => ({
+          id: person.id,
+          full_name: person.full_name,
+          job_title: person.job_title,
+          shift_id: person.shift_id,
+        })) as UserProfile[];
 
-      if (users) {
-        setColleagues((users as unknown) as UserProfile[]);
-        if (users.length > 0) setTargetUserId(users[0].id);
-      }
+      setColleagues(teammates);
+      if (teammates.length > 0) setTargetUserId(teammates[0].id);
 
-      // 2. Fetch My Swap Requests
       const { data: swaps } = await supabase
         .from('shift_swap_requests')
-        .select('*, target_user:users!shift_swap_requests_target_user_id_fkey(full_name)')
+        .select('*')
         .eq('requester_id', userId)
         .order('created_at', { ascending: false });
 
       if (swaps) {
-        setSwapHistory(swaps as ShiftSwapRequestRecord[]);
+        setSwapHistory(
+          (swaps as ShiftSwapRequestRecord[]).map((swap) => ({
+            ...swap,
+            target_user: {
+              id: swap.target_user_id,
+              full_name: byId.get(swap.target_user_id)?.full_name || '',
+            } as UserProfile,
+          }))
+        );
       }
     } catch (err) {
       console.warn('Could not load shift swap data:', err);
@@ -75,12 +86,19 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
         requested_date: requestedDate,
         notes: notes.trim() || null,
         status: 'pending_admin',
-      }).select('*, target_user:users!shift_swap_requests_target_user_id_fkey(full_name)').single();
+      }).select('*').single();
 
       if (error) throw error;
 
       if (data) {
-        setSwapHistory([data as ShiftSwapRequestRecord, ...swapHistory]);
+        const teammate = colleagues.find((person) => person.id === targetUserId);
+        setSwapHistory([{
+          ...(data as ShiftSwapRequestRecord),
+          target_user: {
+            id: targetUserId,
+            full_name: teammate?.full_name || '',
+          } as UserProfile,
+        }, ...swapHistory]);
         setNotes('');
         setMsg({
           text: isRtl

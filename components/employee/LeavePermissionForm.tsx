@@ -5,6 +5,7 @@ import { Calendar, CheckCircle, Clock, AlertCircle, Plus, Sparkles } from 'lucid
 import { LeavePermissionRecord } from '@/lib/types/database';
 import { formatDate, getCairoDate, getCairoDateString } from '@/lib/utils/dateUtils';
 import { createClient } from '@/lib/supabase/client';
+import { listTenantDirectory } from '@/lib/supabase/tenantDirectory';
 import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface LeavePermissionProps {
@@ -86,8 +87,10 @@ export default function LeavePermissionForm({
       }
     }
 
-    const isHierarchical = leaveApprovalMode === 'hierarchical';
-    const initialStatus = isHierarchical ? 'pending' : 'active';
+    // Employees cannot write an approved status. Company auto-approve still
+    // applies when a manager or super_admin submits their own request.
+    const requiresApproval = leaveApprovalMode === 'hierarchical' || userRole === 'employee';
+    const initialStatus = requiresApproval ? 'pending' : 'active';
 
     const subTypeLabel =
       leaveSubType === 'annual'
@@ -103,8 +106,8 @@ export default function LeavePermissionForm({
         stage: 'submission',
         role: userRole,
         reviewer_name: userName || (isRtl ? 'الموظف' : 'Employee'),
-        action: isHierarchical ? 'pending' : 'approved',
-        note: isHierarchical
+        action: requiresApproval ? 'pending' : 'approved',
+        note: requiresApproval
           ? (isRtl ? `تم تقديم الطلب (${subTypeLabel}) بانتظار موافقة الإدارة` : `Request submitted (${subTypeLabel}) pending review`)
           : (isRtl ? 'معتمد تلقائياً حسب سياسة المؤسسة' : 'Auto-approved per company policy'),
         timestamp: new Date().toISOString(),
@@ -140,23 +143,16 @@ export default function LeavePermissionForm({
           recipientId = managerId;
         } else if (tenantId) {
           // Employee has no manager or requester is manager/super_admin -> notify Super Admin
-          const { data: superAdmins } = await supabase
-            .from('users')
-            .select('id')
-            .eq('tenant_id', tenantId)
-            .eq('role', 'super_admin')
-            .neq('id', userId)
-            .limit(1);
-
-          recipientId = superAdmins?.[0]?.id || null;
+          const directory = await listTenantDirectory(supabase);
+          recipientId = directory.find((person) => person.role === 'super_admin' && person.id !== userId)?.id || null;
         }
 
         if (recipientId && tenantId) {
-          const notifTitle = isHierarchical
+          const notifTitle = requiresApproval
             ? (isRtl ? 'طلب إجازة / إذن بانتظار موافقتك' : 'New Leave / Permission Request Pending Approval')
             : (isRtl ? 'طلب إجازة / إذن مسجل (معتمد تلقائياً)' : 'New Leave / Permission Request (Auto-Approved)');
 
-          const notifMsg = isHierarchical
+          const notifMsg = requiresApproval
             ? (isRtl
                 ? `قدم ${userName || 'الموظف'} طلب ${type === 'leave' ? 'إجازة' : 'إذن مغادرة'} لتاريخ ${date}. يرجى المراجعة في صفحة الفريق.`
                 : `${userName || 'An employee'} submitted a ${type} request for ${date}. Please review in Team View.`)
@@ -178,7 +174,7 @@ export default function LeavePermissionForm({
       }
 
       setMsg({
-        text: isHierarchical
+        text: requiresApproval
           ? (isRtl ? 'تم إرسال الطلب بنجاح وهو بانتظار موافقة الإدارة.' : 'Request submitted successfully and is pending approval.')
           : (isRtl ? 'تم تسجيل واعتماد الطلب بنجاح.' : t('requestLogged')),
         error: false,
