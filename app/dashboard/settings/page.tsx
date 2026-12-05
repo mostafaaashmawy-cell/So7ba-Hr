@@ -1903,7 +1903,7 @@ export default function SettingsHubPage() {
                         <span>{uploadingLogo ? (isRtl ? 'جاري الرفع...' : 'Uploading...') : (isRtl ? 'رفع ملف شعار جديد' : 'Upload Logo File')}</span>
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                          accept="image/jpeg,image/png,image/webp"
                           className="hidden"
                           disabled={uploadingLogo}
                           onChange={async (e) => {

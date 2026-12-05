@@ -22,6 +22,8 @@
 --      folder are not moved or deleted.
 --   3. Adds list_tenant_directory() so an employee can see coworker names,
 --      job titles, and departments without the sensitive columns.
+--   4. Revokes EXECUTE on the unused reporting RPCs that return coworkers'
+--      salaries to any caller, including anon.
 --
 -- Apply only after review. Do not paste this into production until the PR
 -- is approved. Rollback is commented at the bottom of this file.
@@ -49,6 +51,38 @@ DROP POLICY IF EXISTS "Users Tenant Update Policy" ON public.users;
 -- -----------------------------------------------------------------------------
 -- 2. Employee self-approval guard
 --
+-- shift_swap_target_in_requester_tenant() is SECURITY DEFINER only so this
+-- INVOKER trigger can see the target's tenant. An employee cannot SELECT
+-- that users row. It returns a boolean, not the tenant id.
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.shift_swap_target_in_requester_tenant(
+  p_requester uuid,
+  p_target uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.users AS requester
+    JOIN public.users AS target ON target.id = p_target
+    WHERE requester.id = p_requester
+      AND requester.tenant_id IS NOT NULL
+      AND target.tenant_id = requester.tenant_id
+      AND target.tenant_id = public.auth_tenant_id()
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.shift_swap_target_in_requester_tenant(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.shift_swap_target_in_requester_tenant(uuid, uuid) FROM anon;
+GRANT EXECUTE ON FUNCTION public.shift_swap_target_in_requester_tenant(uuid, uuid) TO authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- Employee self-approval guard
+--
 -- Runs as the session role (SECURITY INVOKER) so current_user is
 -- `authenticated` for API calls and the function owner inside SECURITY
 -- DEFINER RPCs (those still bypass, which keeps approve_shift_swap and the
@@ -59,7 +93,8 @@ DROP POLICY IF EXISTS "Users Tenant Update Policy" ON public.users;
 --             table's pending value; reviewer / approver columns are cleared.
 --   UPDATE  — status and the other approval columns cannot change, and the
 --             row cannot be reassigned to another person or company.
--- Managers, tenant super_admins, and platform admins are unchanged.
+-- Managers, tenant super_admins, and platform admins can still change status.
+-- Every role is rejected when a shift-swap target is in another company.
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.guard_employee_self_approval()
 RETURNS TRIGGER
@@ -73,6 +108,8 @@ DECLARE
   v_platform boolean := false;
   v_pending text;
   v_owner_key text;
+  v_requester uuid;
+  v_target uuid;
   v_locked text[] := ARRAY[
     'status',
     'approval_trail',
@@ -111,6 +148,22 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Security violation: no profile for the signed-in user.'
       USING ERRCODE = '42501';
+  END IF;
+
+  -- Applies to employees, managers, and super_admins. A target in another
+  -- company is rejected even when the caller is allowed to set status.
+  IF TG_TABLE_NAME = 'shift_swap_requests' THEN
+    v_requester := NULLIF(to_jsonb(NEW)->>'requester_id', '')::uuid;
+    v_target := NULLIF(to_jsonb(NEW)->>'target_user_id', '')::uuid;
+    IF v_requester IS NULL THEN
+      v_requester := auth.uid();
+    END IF;
+    IF v_target IS NOT NULL
+       AND NOT public.shift_swap_target_in_requester_tenant(v_requester, v_target)
+    THEN
+      RAISE EXCEPTION 'Security violation: a shift swap target must belong to the same company as the requester.'
+        USING ERRCODE = '42501';
+    END IF;
   END IF;
 
   -- Approvers. A manager or super_admin may change status on a row in their
@@ -188,9 +241,13 @@ BEGIN
 END;
 $$;
 
+-- Trigger execution does not re-check EXECUTE for the session role. The
+-- migration role owns the function and creates the triggers. Do not grant
+-- this function to authenticated or supabase_auth_admin.
 REVOKE ALL ON FUNCTION public.guard_employee_self_approval() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.guard_employee_self_approval() FROM anon;
-GRANT EXECUTE ON FUNCTION public.guard_employee_self_approval() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.guard_employee_self_approval() FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.guard_employee_self_approval() TO service_role;
 
 DO $$
 DECLARE
@@ -455,11 +512,33 @@ CREATE POLICY "Employee Docs: super_admin delete scoped"
     AND lower((storage.foldername(name))[1]) = lower((SELECT public.auth_tenant_id())::text)
   );
 
+-- -----------------------------------------------------------------------------
+-- 5. Reporting RPCs that return coworker salaries are not used by the app.
+--    Live signatures differ from 20261008_security_hardening.sql
+--    (get_employee_info is (uuid, text) in production, (uuid) in that file).
+--    Revoke every overload that exists, then leave EXECUTE with service_role.
+-- -----------------------------------------------------------------------------
 DO $$
+DECLARE
+  r record;
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin') THEN
-    GRANT EXECUTE ON FUNCTION public.guard_employee_self_approval() TO supabase_auth_admin;
-  END IF;
+  FOR r IN
+    SELECT p.oid::regprocedure AS func
+    FROM pg_proc AS p
+    JOIN pg_namespace AS n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname IN (
+        'get_employee_info',
+        'get_leaves_summary',
+        'get_attendance_summary'
+      )
+  LOOP
+    EXECUTE format(
+      'REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated',
+      r.func
+    );
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', r.func);
+  END LOOP;
 END $$;
 
 -- ==============================================================================
@@ -472,7 +551,11 @@ END $$;
 -- DROP TRIGGER IF EXISTS trg_guard_employee_self_approval ON public.shift_swap_requests;
 -- DROP TRIGGER IF EXISTS trg_guard_employee_self_approval ON public.financial_adjustments;
 -- DROP FUNCTION IF EXISTS public.guard_employee_self_approval();
+-- DROP FUNCTION IF EXISTS public.shift_swap_target_in_requester_tenant(uuid, uuid);
 -- DROP FUNCTION IF EXISTS public.list_tenant_directory();
+--
+-- The salary RPCs are re-opened to anon in the PR rollback. Do not restore
+-- those grants unless this migration is being fully reverted.
 --
 -- DROP POLICY IF EXISTS "Employee Docs: read own folder or tenant managers" ON storage.objects;
 -- DROP POLICY IF EXISTS "Employee Docs: upload own folder or super_admin" ON storage.objects;
