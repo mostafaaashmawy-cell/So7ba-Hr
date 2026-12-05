@@ -1,7 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import Navbar from '@/components/Navbar';
 import TeamOverviewTable from '@/components/manager/TeamOverviewTable';
@@ -24,14 +23,11 @@ export default async function ManagerDashboardPage() {
     data: { user: authUser },
   } = await supabase.auth.getUser();
 
-  const cookieStore = await cookies();
-  const isCapture = cookieStore.get('humai-capture-user')?.value === 'super_admin';
-
-  if (!authUser && !isCapture) {
+  if (!authUser) {
     redirect('/login');
   }
 
-  const targetUserId = authUser?.id || '505cd64e-1e84-43c2-a623-a67f24af3144';
+  const targetUserId = authUser.id;
 
   // Fetch Manager Profile
   const { data: userProfile } = await supabase
@@ -40,11 +36,11 @@ export default async function ManagerDashboardPage() {
     .eq('id', targetUserId)
     .single();
 
-  if (!userProfile && !isCapture) {
+  if (!userProfile) {
     redirect('/login');
   }
 
-  if (userProfile && !userProfile.tenant_id && !isCapture) {
+  if (!userProfile.tenant_id) {
     redirect('/onboarding');
   }
 

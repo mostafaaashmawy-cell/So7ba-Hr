@@ -61,7 +61,13 @@ For the Company                         Employee Signature`;
   const loadData = async () => {
     setLoading(true);
     const { data: { user: authUser } } = await supabase.auth.getUser();
-    const effectiveUserId = authUser?.id || '505cd64e-1e84-43c2-a623-a67f24af3144';
+    if (!authUser) {
+      router.replace('/login');
+      setLoading(false);
+      return;
+    }
+
+    const effectiveUserId = authUser.id;
 
     // Profile
     const { data: profile } = await supabase
