@@ -194,6 +194,7 @@ export default function EmployeeDirectoryPage() {
   const [shifts, setShifts] = useState<ShiftRecord[]>([]);
   const [todayPresentCount, setTodayPresentCount] = useState<number>(0);
   const [todayLeaveCount, setTodayLeaveCount] = useState<number>(0);
+  const [maxEmployees, setMaxEmployees] = useState<number | null>(null);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -283,6 +284,18 @@ export default function EmployeeDirectoryPage() {
         } else if (userList) {
           setUsers(userList as UserProfile[]);
         }
+
+        // Fetch tenant seat limit
+        const { data: tenantMeta } = await supabase
+          .from('tenants')
+          .select('max_employees')
+          .eq('id', profile.tenant_id)
+          .maybeSingle();
+        setMaxEmployees(
+          tenantMeta && typeof tenantMeta.max_employees === 'number'
+            ? tenantMeta.max_employees
+            : null
+        );
 
         // Fetch departments
         const { data: depts, error: deptsErr } = await supabase
@@ -563,6 +576,16 @@ export default function EmployeeDirectoryPage() {
       }
 
       if (modalMode === 'create') {
+        if (maxEmployees !== null && users.length >= maxEmployees) {
+          setMsg({
+            text: isRtl
+              ? `تم الوصول للحد الأقصى للمقاعد المتاحة (${users.length} / ${maxEmployees}). يرجى ترقية الباقة لإضافة موظفين جدد. / Seat limit reached (${users.length}/${maxEmployees} seats). Please upgrade your subscription.`
+              : `Seat limit reached (${users.length}/${maxEmployees} seats). Upgrade your subscription to add more employees. / تم الوصول للحد الأقصى للمقاعد المتاحة.`,
+            error: true,
+          });
+          setSaving(false);
+          return;
+        }
         if (!formData.email.trim() || !formData.email.includes('@')) {
           setMsg({
             text: isRtl ? 'يرجى إدخال بريد إلكتروني صالح للموظف' : 'Please provide a valid work email for the employee',
@@ -571,15 +594,29 @@ export default function EmployeeDirectoryPage() {
           setSaving(false);
           return;
         }
-        if (!formData.password || formData.password.trim().length < 6) {
+        if (!formData.password || formData.password.trim().length < 8) {
           setMsg({
-            text: isRtl ? 'كلمة المرور يجب ألا تقل عن 6 خانات' : 'Password must be at least 6 characters long',
+            text: isRtl
+              ? 'كلمة المرور يجب ألا تقل عن 8 خانات / Password must be at least 8 characters long'
+              : 'Password must be at least 8 characters long / يجب ألا تقل كلمة المرور عن 8 خانات',
             error: true,
           });
           setSaving(false);
           return;
         }
+      } else if (formData.password && formData.password.trim().length > 0 && formData.password.trim().length < 8) {
+        setMsg({
+          text: isRtl
+            ? 'كلمة المرور الجديدة يجب ألا تقل عن 8 خانات / New password must be at least 8 characters long'
+            : 'New password must be at least 8 characters long / يجب ألا تقل كلمة المرور الجديدة عن 8 خانات',
+          error: true,
+        });
+        setSaving(false);
+        return;
       }
+
+      // Remove tenant_id from p_profile_data: backend derives tenant_id strictly from caller
+      const { tenant_id: _ignoredTenantId, ...safeProfileData } = payload;
 
       // Provision user with auth credentials and profile atomically
       const { data: provData, error: provErr } = await supabase.rpc('admin_provision_employee', {
@@ -588,7 +625,7 @@ export default function EmployeeDirectoryPage() {
         p_full_name: payload.full_name,
         p_role: payload.role || 'employee',
         p_user_id: modalMode === 'edit' ? formData.id : null,
-        p_profile_data: payload,
+        p_profile_data: safeProfileData,
       });
 
       if (provErr) throw provErr;
@@ -758,9 +795,18 @@ export default function EmployeeDirectoryPage() {
               </span>
               <span className="text-lg font-black text-slate-950 dark:text-white font-sans">
                 {users.length}
+                {maxEmployees !== null ? (
+                  <span className="text-xs font-bold text-slate-400"> / {maxEmployees}</span>
+                ) : null}
               </span>
               <span className="text-[10px] text-slate-400 block">
-                {isRtl ? 'مسجلين بالنظام' : 'Registered staff'}
+                {maxEmployees !== null
+                  ? isRtl
+                    ? 'المقاعد المستخدمة من الباقة'
+                    : 'Active seats of plan quota'
+                  : isRtl
+                  ? 'مسجلين بالنظام'
+                  : 'Registered staff'}
               </span>
             </div>
           </div>
@@ -1336,6 +1382,7 @@ export default function EmployeeDirectoryPage() {
                           <div className="relative">
                             <input
                               type={showPassword ? 'text' : 'password'}
+                              minLength={modalMode === 'create' || formData.password ? 8 : undefined}
                               value={formData.password}
                               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                               placeholder={
@@ -1357,8 +1404,8 @@ export default function EmployeeDirectoryPage() {
                           </div>
                           <span className="text-[10px] text-slate-400 mt-1 block">
                             {modalMode === 'create'
-                              ? (isRtl ? 'يجب ألا تقل عن 6 خانات.' : 'Must be at least 6 characters.')
-                              : (isRtl ? 'أدخل كلمة مرور جديدة فقط إذا أردت تغييرها.' : 'Only enter if resetting user password.')}
+                              ? (isRtl ? 'يجب ألا تقل عن 8 خانات.' : 'Must be at least 8 characters.')
+                              : (isRtl ? 'أدخل كلمة مرور جديدة (8 خانات على الأقل) فقط إذا أردت تغييرها.' : 'Only enter (min 8 chars) if resetting user password.')}
                           </span>
                         </div>
                       </div>

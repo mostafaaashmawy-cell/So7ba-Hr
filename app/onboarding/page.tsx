@@ -330,7 +330,23 @@ function OnboardingContent() {
       if (error) throw error;
       if (!data.user) throw new Error('Account registration failed');
 
+      if (!data.session) {
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+          email: adminEmail.trim(),
+          password: adminPassword,
+        });
+        if (signInErr || !signInData.session) {
+          throw new Error(
+            isRtl
+              ? 'تم إنشاء الحساب؛ يرجى تأكيد البريد الإلكتروني ثم تسجيل الدخول لإكمال تفعيل الشركة.'
+              : 'Account created. Please confirm your email and sign in to finish organization activation.'
+          );
+        }
+      }
+
       setUserId(data.user.id);
+      setActiveUserEmail(data.user.email || adminEmail.trim());
+      setSessionConfirmed(true);
       setNeedAccount(false);
       setStep(1);
     } catch (err: unknown) {
@@ -495,10 +511,22 @@ function OnboardingContent() {
       };
 
       if (token) {
+        const {
+          data: { user: authUser },
+        } = await supabase.auth.getUser();
+        const effectiveUserId = authUser?.id || userId;
+        if (!authUser || !effectiveUserId) {
+          throw new Error(
+            isRtl
+              ? 'يجب تسجيل الدخول بالحساب الجديد قبل تفعيل الشركة.'
+              : 'You must be signed in before claiming the activation token.'
+          );
+        }
+
         // First-time setup with valid activation token
         const { data: claimData, error: claimErr } = await supabase.rpc('claim_activation_token', {
           p_token: token,
-          p_user_id: userId,
+          p_user_id: effectiveUserId,
           p_company_name: companyName.trim(),
         });
 
@@ -509,19 +537,18 @@ function OnboardingContent() {
 
         const newTenantId = claimData.tenant_id;
 
+        // tenant_settings row is seeded inside claim_activation_token; update it under super_admin RLS
         const { error: settingsErr } = await supabase
           .from('tenant_settings')
-          .upsert({
-            tenant_id: newTenantId,
-            ...settingsPayload,
-          }, { onConflict: 'tenant_id' });
+          .update(settingsPayload)
+          .eq('tenant_id', newTenantId);
 
         if (settingsErr) throw settingsErr;
 
         // Log to audit trail
         await logAuditAction(supabase, {
           tenant_id: newTenantId,
-          actor_id: userId,
+          actor_id: effectiveUserId,
           action_type: 'ONBOARDING_INITIALIZE_TENANT',
           target_entity: 'tenant_settings',
           details: { company_name: companyName.trim(), industry },
@@ -538,10 +565,8 @@ function OnboardingContent() {
 
         const { error: settingsErr } = await supabase
           .from('tenant_settings')
-          .upsert({
-            tenant_id: existingTenantId,
-            ...settingsPayload,
-          }, { onConflict: 'tenant_id' });
+          .update(settingsPayload)
+          .eq('tenant_id', existingTenantId);
 
         if (settingsErr) throw settingsErr;
 

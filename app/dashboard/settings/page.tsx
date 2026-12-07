@@ -589,9 +589,11 @@ export default function SettingsHubPage() {
     };
 
     try {
+      const { tenant_id: _tenantId, ...updatePayload } = payload;
       const { error } = await supabase
         .from('tenant_settings')
-        .upsert(payload, { onConflict: 'tenant_id' });
+        .update(updatePayload)
+        .eq('tenant_id', currentUser.tenant_id);
 
       if (error) throw error;
 
