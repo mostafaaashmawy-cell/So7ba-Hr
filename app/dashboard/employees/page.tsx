@@ -1134,22 +1134,24 @@ export default function EmployeeDirectoryPage() {
             COMPREHENSIVE EMPLOYEE PROFILE MODAL (4 TABS)
             ═══════════════════════════════════════════════════════════════ */}
         {isModalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-            <div className="cleariq-card w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl animate-in">
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+            <div className="cleariq-card w-full max-w-4xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl animate-in">
               {/* Modal Header */}
-              <div className="flex justify-between items-center px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
-                <div>
-                  <h3 className="font-extrabold text-base text-slate-950 dark:text-white flex items-center gap-2">
-                    <Briefcase className="w-5 h-5 text-emerald-600" />
-                    {modalMode === 'create'
-                      ? isRtl
-                        ? 'إضافة موظف جديد'
-                        : 'Register New Employee'
-                      : isRtl
-                      ? `ملف الموظف: ${formData.full_name}`
-                      : `Employee Profile: ${formData.full_name}`}
+              <div className="flex justify-between items-center px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-2">
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-sm sm:text-base text-slate-950 dark:text-white flex items-center gap-2 truncate">
+                    <Briefcase className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 shrink-0" />
+                    <span className="truncate">
+                      {modalMode === 'create'
+                        ? isRtl
+                          ? 'إضافة موظف جديد'
+                          : 'Register New Employee'
+                        : isRtl
+                        ? `ملف الموظف: ${formData.full_name}`
+                        : `Employee Profile: ${formData.full_name}`}
+                    </span>
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1 sm:line-clamp-none">
                     {isRtl
                       ? 'البيانات الشخصية، العمليات، الحسابات البنكية ومحفظة المستندات'
                       : 'Egyptian/MENA HR credentials, payout channels & document vault'}
@@ -1158,66 +1160,68 @@ export default function EmployeeDirectoryPage() {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              {/* Tab Selector */}
-              <div className="flex border-b border-slate-200 dark:border-slate-800 px-6 bg-slate-50/50 dark:bg-slate-900/50 gap-2 shrink-0">
+              {/* Tab Selector: 2x2 grid on mobile so all tabs (including Document Vault) stay visible on every phone, horizontal tabs on desktop */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap border-b border-slate-200 dark:border-slate-800 p-2.5 sm:p-0 sm:px-6 bg-slate-50/50 dark:bg-slate-900/50 gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setActiveModalTab('identity')}
-                  className={`py-3 px-3.5 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                  className={`py-2 sm:py-3 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-xl sm:rounded-none border sm:border-0 sm:border-b-2 transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 text-center sm:text-start whitespace-nowrap ${
                     activeModalTab === 'identity'
-                      ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/40 sm:bg-transparent sm:border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-white/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/60 sm:bg-transparent sm:border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <UserCheck className="w-4 h-4" />
-                  {isRtl ? 'البيانات الشخصية والهوية' : '1. Identity & Bio'}
+                  <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{isRtl ? 'البيانات الشخصية والهوية' : '1. Identity & Bio'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveModalTab('job')}
-                  className={`py-3 px-3.5 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                  className={`py-2 sm:py-3 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-xl sm:rounded-none border sm:border-0 sm:border-b-2 transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 text-center sm:text-start whitespace-nowrap ${
                     activeModalTab === 'job'
-                      ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/40 sm:bg-transparent sm:border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-white/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/60 sm:bg-transparent sm:border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <Clock className="w-4 h-4" />
-                  {isRtl ? 'الوظيفة ومواعيد العمل' : '2. Job & Work Shift'}
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{isRtl ? 'الوظيفة ومواعيد العمل' : '2. Job & Work Shift'}</span>
                 </button>
 
                 {isSuperAdmin && (
                   <button
                     type="button"
                     onClick={() => setActiveModalTab('financials')}
-                    className={`py-3 px-3.5 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                    className={`py-2 sm:py-3 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-xl sm:rounded-none border sm:border-0 sm:border-b-2 transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 text-center sm:text-start whitespace-nowrap ${
                       activeModalTab === 'financials'
-                        ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
-                        : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/40 sm:bg-transparent sm:border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-white/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/60 sm:bg-transparent sm:border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
-                    <DollarSign className="w-4 h-4" />
-                    {isRtl ? 'الراتب وقنوات الصرف' : '3. Financials & Payout'}
+                    <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">{isRtl ? 'الراتب وقنوات الصرف' : '3. Financials & Payout'}</span>
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={() => setActiveModalTab('vault')}
-                  className={`py-3 px-3.5 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                  className={`py-2 sm:py-3 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-bold rounded-xl sm:rounded-none border sm:border-0 sm:border-b-2 transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 text-center sm:text-start whitespace-nowrap ${
+                    !isSuperAdmin ? 'col-span-2 sm:col-span-1' : ''
+                  } ${
                     activeModalTab === 'vault'
-                      ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/40 sm:bg-transparent sm:border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-white/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/60 sm:bg-transparent sm:border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <FileText className="w-4 h-4" />
-                  {isRtl ? 'خزينة المستندات' : '4. Document Vault'}
+                  <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{isRtl ? 'خزينة المستندات' : '4. Document Vault'}</span>
                 </button>
               </div>
 
@@ -1238,7 +1242,7 @@ export default function EmployeeDirectoryPage() {
               )}
 
               {/* Modal Body / Form */}
-              <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-6">
+              <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
                 {/* ─── TAB 1: IDENTITY & BIO ────────────────────────────── */}
                 {activeModalTab === 'identity' && (
                   <div className="space-y-4 animate-in">
@@ -1966,7 +1970,7 @@ export default function EmployeeDirectoryPage() {
                 {/* ─── TAB 4: DOCUMENT VAULT ────────────────────────────── */}
                 {activeModalTab === 'vault' && (
                   <div className="space-y-4 animate-in">
-                    <div className="p-3 bg-slate-100 dark:bg-slate-800/80 rounded-xl text-xs flex items-center justify-between">
+                    <div className="p-3 bg-slate-100 dark:bg-slate-800/80 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-slate-800 dark:text-slate-200">
                         {isRtl ? 'خزينة مسوغات التعيين والمستندات الرسمية' : 'Official HR Document Vault'}
                       </span>
