@@ -443,6 +443,9 @@ BEGIN
         now()
     )
     ON CONFLICT (id) DO UPDATE SET
+        -- handle_new_user() pre-creates this row with tenant_id NULL when the auth.users
+        -- row is inserted, so the conflict path MUST set tenant_id (always the caller's).
+        tenant_id                  = EXCLUDED.tenant_id,
         full_name                  = EXCLUDED.full_name,
         full_name_ar               = EXCLUDED.full_name_ar,
         full_name_en               = EXCLUDED.full_name_en,
@@ -864,14 +867,9 @@ DECLARE
     v_target_user_id  UUID := p_user_id;
     v_target_tenant   UUID := p_tenant_id;
 BEGIN
-    IF NOT (
-        current_user IN ('postgres', 'service_role', 'supabase_admin')
-        OR COALESCE((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false)
-    ) THEN
-        IF v_caller_uid IS NULL THEN
-            RAISE EXCEPTION 'Unauthorized: authentication required'
-                USING ERRCODE = '42501';
-        END IF;
+    -- NOTE: current_user is always the function owner (postgres) inside SECURITY DEFINER,
+    -- so gate on the JWT instead. anon has no EXECUTE; service_role / cron calls carry no auth.uid().
+    IF v_caller_uid IS NOT NULL THEN
 
         SELECT u.role::text, u.tenant_id
           INTO v_caller_role, v_caller_tenant
@@ -1065,6 +1063,29 @@ CREATE POLICY "Allow read access to KPI units" ON public.kpi_units
     );
 
 -- ------------------------------------------------------------------------------
+-- 5b. kpi_units: move tenant-specific units out of the global (tenant_id IS NULL) set
+-- ------------------------------------------------------------------------------
+-- 'meeting', 'زيارة دكتور' and 'مراكز طبية' were created by Ashmawy Org staff (before and
+-- right after that tenant was set up; every kpi_entries row that uses them belongs to an
+-- Ashmawy Org user, and no other company references them). Only calls / pieces / tasks stay global.
+-- Keyed by unit id AND tenant_id IS NULL, so re-running is a no-op; skipped if the owner
+-- tenant already has a unit with the same name.
+UPDATE public.kpi_units AS k
+SET tenant_id = 'ee8bd58c-26c6-4c36-a6dc-70672ad249b1'::uuid
+WHERE k.tenant_id IS NULL
+  AND k.id IN (
+      '3468a7e3-f1b2-45eb-bebb-6c4f3ce29160'::uuid,  -- meeting
+      'e59bdd4a-482e-4d93-a040-04c886f73b5e'::uuid,  -- زيارة دكتور
+      'dd5e2b4f-e49f-4f42-90a8-a8101f8027c5'::uuid   -- مراكز طبية
+  )
+  AND EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = 'ee8bd58c-26c6-4c36-a6dc-70672ad249b1'::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM public.kpi_units o
+      WHERE o.tenant_id = 'ee8bd58c-26c6-4c36-a6dc-70672ad249b1'::uuid
+        AND lower(o.name) = lower(k.name)
+  );
+
+-- ------------------------------------------------------------------------------
 -- 6. Revoke anon / PUBLIC EXECUTE on EVERY SECURITY DEFINER function in public;
 --    grant authenticated ONLY to app RPCs and active RLS / trigger predicates;
 --    keep anon ONLY on validate_activation_token(text); leave triggers ungranted.
@@ -1182,7 +1203,9 @@ END $$;
 NOTIFY pgrst, 'reload schema';
 
 -- ==============================================================================
--- ROLLBACK (for emergency revert only — see PR description for full rollback)
+-- ROLLBACK: use supabase/rollback/20261207_rpc_and_tenant_creation_hardening.rollback.sql
+-- (exact pre-PR3 function bodies, ACLs and policies). The summary below is informational only and
+-- must NOT be used to re-grant EXECUTE on every definer function (that re-opens the PR #2 salary RPCs).
 --
 -- 1. Re-open tenant / tenant_settings INSERT policies (not recommended):
 --    CREATE POLICY "Tenants: insert for authenticated users" ON public.tenants
