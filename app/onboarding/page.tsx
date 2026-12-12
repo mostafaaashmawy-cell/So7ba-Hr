@@ -148,6 +148,7 @@ function OnboardingContent() {
     { id: '1', name: 'Main Branch / الفرع الرئيسي', lat: 30.0444, lng: 31.2357, radius: 150, map_url: '' },
   ]);
   const [resolvingMapIndex, setResolvingMapIndex] = useState<number | null>(null);
+  const [mapResolveErrors, setMapResolveErrors] = useState<Record<number, string>>({});
 
   // Step 5: Lateness Policy, Overtime & Advance Rules
   const [gracePeriodMins, setGracePeriodMins] = useState<number>(15);
@@ -389,6 +390,12 @@ function OnboardingContent() {
     const next = [...branches];
     next[idx] = { ...next[idx], map_url: inputUrl };
     setBranches(next);
+    setMapResolveErrors((prev) => {
+      if (!prev[idx]) return prev;
+      const copy = { ...prev };
+      delete copy[idx];
+      return copy;
+    });
 
     if (!trimmed) return;
 
@@ -410,8 +417,8 @@ function OnboardingContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: trimmed }),
       });
-      const data = await res.json();
-      if (data.success && data.lat && data.lng) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && typeof data.lat === 'number' && typeof data.lng === 'number') {
         setBranches((prev) => {
           const list = [...prev];
           if (list[idx]) {
@@ -424,9 +431,33 @@ function OnboardingContent() {
           }
           return list;
         });
+      } else {
+        const errMsg =
+          res.status === 401
+            ? isRtl
+              ? 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى لاستخراج الإحداثيات.'
+              : 'Session expired. Please sign in again to resolve map links.'
+            : res.status === 429
+              ? isRtl
+                ? 'محاولات كثيرة متتالية. يرجى الانتظار دقائق ثم المحاولة مجدداً.'
+                : 'Too many attempts. Please wait a few minutes and try again.'
+              : res.status === 400
+                ? isRtl
+                  ? 'يرجى لصق رابط صالح من خرائط Google فقط (https://maps.app.goo.gl أو google.com/maps).'
+                  : 'Please paste a valid HTTPS Google Maps link (maps.app.goo.gl or google.com/maps).'
+                : isRtl
+                  ? 'تعذر استخراج الإحداثيات من هذا الرابط. الصق رابط مشاركة لموقع محدد أو أدخل خطوط الطول والعرض يدوياً.'
+                  : 'Could not extract coordinates from this link. Paste a pinned Google Maps link or enter lat/lng manually.';
+        setMapResolveErrors((prev) => ({ ...prev, [idx]: errMsg }));
       }
     } catch (e) {
       console.error('Failed to resolve maps link:', e);
+      setMapResolveErrors((prev) => ({
+        ...prev,
+        [idx]: isRtl
+          ? 'تعذر الاتصال بخدمة تحديد الموقع. يمكنك إدخال الإحداثيات يدوياً.'
+          : 'Could not reach the location resolver. You can enter coordinates manually.',
+      }));
     } finally {
       setResolvingMapIndex(null);
     }
@@ -1230,11 +1261,18 @@ function OnboardingContent() {
                         </div>
                       )}
                     </div>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-                      {isRtl
-                        ? 'افتح خرائط Google، اختر موقع الفرع، اضغط مشاركة ثم نسخ الرابط والصقه هنا'
-                        : 'Open Google Maps, select branch, tap Share > Copy Link and paste here to resolve accurate coordinates.'}
-                    </p>
+                    {mapResolveErrors[idx] ? (
+                      <p className="text-[10px] text-rose-500 font-semibold mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{mapResolveErrors[idx]}</span>
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+                        {isRtl
+                          ? 'افتح خرائط Google، اختر موقع الفرع، اضغط مشاركة ثم نسخ الرابط والصقه هنا'
+                          : 'Open Google Maps, select branch, tap Share > Copy Link and paste here to resolve accurate coordinates.'}
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">

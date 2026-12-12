@@ -51,6 +51,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import { exportToCSV } from '@/lib/utils/csvExport';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import DocumentUploader from '@/components/common/DocumentUploader';
+import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
 
 const MILITARY_STATUS_OPTIONS: { value: MilitaryStatus; labelEn: string; labelAr: string }[] = [
   { value: 'completed', labelEn: 'Completed (أدى الخدمة)', labelAr: 'أدى الخدمة العسكرية' },
@@ -544,12 +545,12 @@ export default function EmployeeDirectoryPage() {
         instapay_handle: formData.instapay_handle.trim() || null,
         fawry_mobile_number: formData.fawry_mobile_number.trim() || null,
 
-        national_id_front_url: formData.national_id_front_url,
-        national_id_back_url: formData.national_id_back_url,
-        criminal_record_url: formData.criminal_record_url,
-        graduation_cert_url: formData.graduation_cert_url,
-        military_cert_url: formData.military_cert_url,
-        insurance_print_url: formData.insurance_print_url,
+        national_id_front_url: canonicalEmployeeDocumentRef(formData.national_id_front_url),
+        national_id_back_url: canonicalEmployeeDocumentRef(formData.national_id_back_url),
+        criminal_record_url: canonicalEmployeeDocumentRef(formData.criminal_record_url),
+        graduation_cert_url: canonicalEmployeeDocumentRef(formData.graduation_cert_url),
+        military_cert_url: canonicalEmployeeDocumentRef(formData.military_cert_url),
+        insurance_print_url: canonicalEmployeeDocumentRef(formData.insurance_print_url),
       };
 
       const targetUser = users.find((u) => u.id === formData.id);
