@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Rollback for: 20261214_advances_review_manager.sql (PR B)
+-- Rollback for: 20261214120000_advances_review_manager.sql (PR B)
 --
 -- Drops `public.review_advance(uuid, text, text)`.
 -- Note: Per non-destructive rollback policy (never drop columns on existing

@@ -224,7 +224,16 @@ export default function SettingsHubPage() {
         tabParam === 'toggles' ||
         tabParam === 'branding'
       ) {
-        setActiveTab(tabParam as any);
+        setActiveTab(
+          tabParam as
+            | 'schedule'
+            | 'shifts'
+            | 'overtime'
+            | 'geofence'
+            | 'lateness'
+            | 'toggles'
+            | 'branding'
+        );
       }
     }
 

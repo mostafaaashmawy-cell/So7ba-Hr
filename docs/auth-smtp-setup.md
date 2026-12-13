@@ -6,11 +6,12 @@ This document lists the **Supabase Dashboard**, **DNS**, and **environment varia
 
 ---
 
-## 1. Application Environment Variable
+## 1. Application Environment Variable (Production Only)
 
-Ensure the production deployment defines the public origin variable (no secrets):
+Define the public origin variable on the **Production** hosting environment **only** (no secrets):
 
-- **`NEXT_PUBLIC_APP_URL`** — Set to `https://system.humai-hr.com` in production (falls back to `window.location.origin` in local development).
+- **`NEXT_PUBLIC_APP_URL`** — Set to `https://system.humai-hr.com` on the **Production** environment **only**.
+  - **Do NOT set `NEXT_PUBLIC_APP_URL` on Preview or Development environments**, so preview and local builds automatically fall back to `window.location.origin`.
 
 *(Existing public Supabase variables `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` remain unchanged. Never add a service-role key to the web application.)*
 
@@ -53,29 +54,38 @@ Open the Supabase Dashboard for project `uzlzukfrvnwkbvwdcusz`:
    ```text
    https://system.humai-hr.com
    ```
-3. Under **Redirect URLs**, add:
+3. Under **Redirect URLs**, explicitly add:
    - `https://system.humai-hr.com/auth/callback`
-   - `https://system.humai-hr.com/auth/callback**` *(if query-string wildcard matching is required by your Supabase tier)*
-   - *(Optional, for preview testing only)* your preview deployment callback pattern, or `http://localhost:3000/auth/callback` for local testing.
+   - *(Optional, if testing reset flows on Preview or localhost)* your preview deployment `/auth/callback` URL or `http://localhost:3000/auth/callback`.
 4. Save changes.
 
 ---
 
-## 5. Customize the "Reset Password" Email Template (Arabic + English)
+## 5. Customize the "Reset Password" Email Template (Cross-Browser `token_hash` Flow)
 
+### Why use `token_hash` instead of default PKCE `{{ .ConfirmationURL }}`?
+With `@supabase/ssr`, default PKCE `{{ .ConfirmationURL }}` links require the reset link to be opened in the **exact same browser and device** where the user clicked "Forgot password?" (where the PKCE code-verifier cookie is stored). In practice, employees often request a reset on a desktop browser and open the email inside Gmail/Outlook on their phone (or vice-versa), causing PKCE `exchangeCodeForSession` to fail.
+
+Using the direct `token_hash` link below works seamlessly **across any browser or device** (`app/auth/callback/route.ts` verifies `token_hash` + `type=recovery` via `supabase.auth.verifyOtp` and sets a short-lived recovery session flag for `/reset-password`):
+
+```text
+{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password
+```
+
+### Template Configuration Steps
 1. Go to **Authentication → Email Templates → Reset Password**.
 2. Set a bilingual subject, for example:
    ```text
    إعادة تعيين كلمة المرور في HumAi | Reset your HumAi password
    ```
-3. Use a bilingual HTML body and **keep `{{ .ConfirmationURL }}` intact** (Supabase rewrites `{{ .ConfirmationURL }}` to redirect through `/auth/callback?next=/reset-password`):
+3. Paste the bilingual HTML body below using `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`:
    ```html
    <div style="font-family: Arial, sans-serif; max-width: 540px; margin: 0 auto; line-height: 1.6; color: #0f172a;">
      <div dir="rtl" style="text-align: right; margin-bottom: 24px;">
        <h2 style="margin-bottom: 8px;">إعادة تعيين كلمة المرور — HumAi HR</h2>
        <p>تلقينا طلباً لإعادة تعيين كلمة المرور الخاصة بحسابك في منصة HumAi.</p>
        <p>
-         <a href="{{ .ConfirmationURL }}" style="display: inline-block; padding: 10px 18px; background: #059669; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">
+         <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password" style="display: inline-block; padding: 10px 18px; background: #059669; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">
            تعيين كلمة مرور جديدة
          </a>
        </p>
@@ -86,7 +96,7 @@ Open the Supabase Dashboard for project `uzlzukfrvnwkbvwdcusz`:
        <h2 style="margin-bottom: 8px;">Reset Your Password — HumAi HR</h2>
        <p>We received a request to reset the password for your HumAi workspace account.</p>
        <p>
-         <a href="{{ .ConfirmationURL }}" style="display: inline-block; padding: 10px 18px; background: #059669; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">
+         <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password" style="display: inline-block; padding: 10px 18px; background: #059669; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">
            Set New Password
          </a>
        </p>
@@ -111,10 +121,11 @@ Open the Supabase Dashboard for project `uzlzukfrvnwkbvwdcusz`:
 3. Submit the throwaway email address and confirm:
    - The UI shows the neutral confirmation banner (and shows the **exact same** banner if you submit a non-existent email address).
    - The reset email arrives from your verified custom domain with valid SPF/DKIM pass headers.
-4. Click the button in the email → confirm it lands on `/auth/callback` and redirects to `/reset-password`.
-5. Try a 7-character password (must be rejected), then submit a new password of `>= 8` characters.
-6. Confirm you are signed out, redirected to `/login?reset=1` with the green confirmation banner, and can sign in using the new password (while the old password no longer works).
-7. Re-click the used email link once more and confirm `/auth/callback` redirects cleanly to `/forgot-password?error=expired`.
+4. Copy or click the reset button in **a different browser or incognito window** (cross-browser check) → confirm it lands on `/auth/callback?token_hash=...&type=recovery&next=/reset-password` and redirects to `/reset-password`.
+5. Also confirm that visiting `/reset-password` from a normal logged-in session (without going through a recovery link) immediately redirects away to `/forgot-password`.
+6. Try a 7-character password (must be rejected), then submit a new password of `>= 8` characters.
+7. Confirm you are signed out, redirected to `/login?reset=1` with the green confirmation banner, and can sign in using the new password (while the old password no longer works).
+8. Re-click the used email link once more and confirm `/auth/callback` redirects cleanly to `/forgot-password?error=expired`.
 
 ---
 

@@ -1,6 +1,6 @@
 -- ==============================================================================
--- Migration: 20261214_advances_review_manager.sql
--- PR B — Manager Salary Advance Review RPC & Reviewer Audit Columns
+-- Migration: 20261214120000_advances_review_manager.sql
+-- PR B — Manager Salary Advance Review RPC, Super Admin Cap Override & Audit
 --
 -- Summary:
 --   1. Adds nullable reviewer tracking columns (`reviewed_by`, `reviewed_at`,
@@ -13,18 +13,26 @@
 --          (`users.manager_id = auth.uid()`). A manager can NEVER review their
 --          own advance (`v_adv.user_id <> auth.uid()`).
 --        - Allows only `pending` -> `approved` | `rejected` (prevents double review).
---        - Checks `tenant_settings.enable_advances`.
---        - On `approved`, re-verifies server-side company rules matching
---          `components/employee/AdvanceRequestModal.tsx`:
+--        - When no `tenant_settings` row exists for the tenant, enforces safe
+--          defaults (`enable_advances = true`, `max_advance_percentage = 50`,
+--          `advance_eligibility_day = 15`, `max_monthly_tenant_advance_budget = 0`)
+--          so managers never skip caps on unconfigured tenants.
+--        - Checks `tenant_settings.enable_advances` (managers blocked if disabled;
+--          super_admin override recorded if disabled).
+--        - On `approved`, evaluates all company rules:
 --            * `advance_eligibility_day` (default 15, Africa/Cairo calendar)
+--            * `basic_salary <= 0` (managers cannot approve; super_admin can override)
 --            * `max_advance_percentage` (default 50% of employee `basic_salary`)
 --            * `max_monthly_tenant_advance_budget` (when > 0)
---        - Writes an audit row to `public.system_audit_logs` and a notification
---          row for the employee to `public.notifications` (same tenant).
+--          Managers stay strictly bound by every rule above (raises 22023).
+--          `super_admin` is allowed to override any cap, and every override is
+--          recorded in `public.system_audit_logs` (`details.override = true` and
+--          `details.override_reasons = [...]`).
+--        - Writes a notification row for the employee to `public.notifications`.
 --   3. Does NOT touch `request_salary_advance` or any other revoked RPC.
 --
 -- Apply only after owner review. Do NOT apply automatically to production.
--- Rollback file: supabase/rollback/20261214_advances_review_manager.rollback.sql
+-- Rollback file: supabase/rollback/20261214120000_advances_review_manager.rollback.sql
 -- Proof script:  supabase/tests/advances_review_manager.sql
 -- ==============================================================================
 
@@ -50,28 +58,30 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_caller_uid         uuid := auth.uid();
-  v_caller_role        text;
-  v_caller_tenant      uuid;
-  v_adv                record;
-  v_emp_manager_id     uuid;
-  v_emp_basic_salary   numeric := 0;
-  v_emp_name           text;
-  v_enable_advances    boolean := true;
-  v_max_pct            numeric := 50;
-  v_eligibility_day    integer := 15;
-  v_tenant_budget      numeric := 0;
-  v_cairo_today        date;
-  v_adv_month          date;
-  v_max_allowed        numeric := 0;
-  v_emp_approved_sum   numeric := 0;
+  v_caller_uid          uuid := auth.uid();
+  v_caller_role         text;
+  v_caller_tenant       uuid;
+  v_adv                 record;
+  v_emp_manager_id      uuid;
+  v_emp_basic_salary    numeric := 0;
+  v_emp_name            text;
+  v_enable_advances     boolean := true;
+  v_max_pct             numeric := 50;
+  v_eligibility_day     integer := 15;
+  v_tenant_budget       numeric := 0;
+  v_cairo_today         date;
+  v_adv_month           date;
+  v_max_allowed         numeric := 0;
+  v_emp_approved_sum    numeric := 0;
   v_tenant_approved_sum numeric := 0;
-  v_clean_reason       text;
-  v_notif_title        text;
-  v_notif_text         text;
-  v_notif_type         text;
-  v_has_notif_message  boolean := false;
-  v_has_notif_body     boolean := false;
+  v_override_reasons    text[] := ARRAY[]::text[];
+  v_is_override         boolean := false;
+  v_clean_reason        text;
+  v_notif_title         text;
+  v_notif_text          text;
+  v_notif_type          text;
+  v_has_notif_message   boolean := false;
+  v_has_notif_body      boolean := false;
 BEGIN
   -- NOTE: Inside SECURITY DEFINER, current_user is the function owner (postgres),
   -- so always authenticate and authorize strictly via auth.uid().
@@ -151,7 +161,9 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  -- Load tenant advance settings
+  -- Load tenant advance settings. Note: SELECT ... INTO sets variables to NULL when
+  -- no row matches, so restore defaults explicitly on NOT FOUND so managers never
+  -- bypass caps when a tenant has no tenant_settings row.
   SELECT
     COALESCE(ts.enable_advances, true),
     COALESCE(ts.max_advance_percentage, 50),
@@ -165,12 +177,25 @@ BEGIN
   FROM public.tenant_settings AS ts
   WHERE ts.tenant_id = v_caller_tenant;
 
-  IF v_enable_advances IS FALSE THEN
-    RAISE EXCEPTION 'Salary advances are currently disabled in company settings / ميزة السلف غير مفعلة حالياً في إعدادات الشركة.'
-      USING ERRCODE = '22023';
+  IF NOT FOUND THEN
+    v_enable_advances := true;
+    v_max_pct := 50;
+    v_eligibility_day := 15;
+    v_tenant_budget := 0;
   END IF;
 
-  -- Server-side company rule verification on approval (mirrors AdvanceRequestModal.tsx)
+  IF v_enable_advances IS FALSE THEN
+    IF v_caller_role = 'manager' THEN
+      RAISE EXCEPTION 'Salary advances are currently disabled in company settings / ميزة السلف غير مفعلة حالياً في إعدادات الشركة.'
+        USING ERRCODE = '22023';
+    ELSIF p_status = 'approved' THEN
+      v_override_reasons := array_append(v_override_reasons, 'advances_feature_disabled');
+    END IF;
+  END IF;
+
+  -- Server-side company rule verification on approval:
+  --   - Managers stay strictly bound by all caps and rules.
+  --   - Super Admins may override caps, with every override recorded in system_audit_logs.
   IF p_status = 'approved' THEN
     v_cairo_today := (now() AT TIME ZONE 'Africa/Cairo')::date;
     v_adv_month := date_trunc(
@@ -178,17 +203,31 @@ BEGIN
       COALESCE(v_adv.month, (COALESCE(v_adv.created_at, now()) AT TIME ZONE 'Africa/Cairo')::date)
     )::date;
 
-    -- 1. Eligibility day check (applies within current/future Cairo calendar month)
+    -- 1. Eligibility day check (within current/future Cairo calendar month)
     IF v_adv_month >= date_trunc('month', v_cairo_today)::date
        AND EXTRACT(DAY FROM v_cairo_today)::integer < v_eligibility_day
     THEN
-      RAISE EXCEPTION 'Advance requests open on day % of the month / طلبات السلف تفتح ابتداءً من يوم % من كل شهر.',
-        v_eligibility_day, v_eligibility_day
-        USING ERRCODE = '22023';
+      IF v_caller_role = 'manager' THEN
+        RAISE EXCEPTION 'Advance requests open on day % of the month / طلبات السلف تفتح ابتداءً من يوم % من كل شهر.',
+          v_eligibility_day, v_eligibility_day
+          USING ERRCODE = '22023';
+      ELSE
+        v_override_reasons := array_append(v_override_reasons, 'before_eligibility_day');
+      END IF;
     END IF;
 
-    -- 2. Per-employee monthly salary percentage cap
-    v_max_allowed := ROUND(v_emp_basic_salary * (v_max_pct / 100.0));
+    -- 2. Explicit basic_salary <= 0 check
+    IF COALESCE(v_emp_basic_salary, 0) <= 0 THEN
+      IF v_caller_role = 'manager' THEN
+        RAISE EXCEPTION 'Managers cannot approve an advance when employee basic salary is 0 EGP; Super Admin override required / لا يمكن للمدير اعتماد سلفة لموظف راتبه الأساسي 0 ج.م (يتطلب اعتماد المشرف العام).'
+          USING ERRCODE = '22023';
+      ELSE
+        v_override_reasons := array_append(v_override_reasons, 'zero_basic_salary');
+      END IF;
+    END IF;
+
+    -- 3. Per-employee monthly salary percentage cap
+    v_max_allowed := ROUND(GREATEST(COALESCE(v_emp_basic_salary, 0), 0) * (v_max_pct / 100.0));
 
     SELECT COALESCE(SUM(a.amount), 0)
       INTO v_emp_approved_sum
@@ -203,12 +242,16 @@ BEGIN
           )::date = v_adv_month;
 
     IF (v_emp_approved_sum + COALESCE(v_adv.amount, 0)) > v_max_allowed THEN
-      RAISE EXCEPTION 'Amount exceeds employee monthly advance limit (% EGP) / المبلغ يتجاوز الحد الأقصى الشهري للسلف (% ج.م).',
-        v_max_allowed, v_max_allowed
-        USING ERRCODE = '22023';
+      IF v_caller_role = 'manager' THEN
+        RAISE EXCEPTION 'Amount exceeds employee monthly advance limit (% EGP) / المبلغ يتجاوز الحد الأقصى الشهري للسلف (% ج.م).',
+          v_max_allowed, v_max_allowed
+          USING ERRCODE = '22023';
+      ELSE
+        v_override_reasons := array_append(v_override_reasons, 'exceeds_employee_salary_cap');
+      END IF;
     END IF;
 
-    -- 3. Company-wide monthly advance budget cap (when configured > 0)
+    -- 4. Company-wide monthly advance budget cap (when configured > 0)
     IF v_tenant_budget > 0 THEN
       SELECT COALESCE(SUM(a.amount), 0)
         INTO v_tenant_approved_sum
@@ -220,12 +263,18 @@ BEGIN
         AND COALESCE(a.month, (COALESCE(a.created_at, now()) AT TIME ZONE 'Africa/Cairo')::date) < (v_adv_month + interval '1 month')::date;
 
       IF (v_tenant_approved_sum + COALESCE(v_adv.amount, 0)) > v_tenant_budget THEN
-        RAISE EXCEPTION 'Company monthly advance budget limit (% EGP) reached / تم استهلاك ميزانية سلف الشركة الشهرية المعتمدة (% ج.م).',
-          v_tenant_budget, v_tenant_budget
-          USING ERRCODE = '22023';
+        IF v_caller_role = 'manager' THEN
+          RAISE EXCEPTION 'Company monthly advance budget limit (% EGP) reached / تم استهلاك ميزانية سلف الشركة الشهرية المعتمدة (% ج.م).',
+            v_tenant_budget, v_tenant_budget
+            USING ERRCODE = '22023';
+        ELSE
+          v_override_reasons := array_append(v_override_reasons, 'exceeds_company_monthly_budget');
+        END IF;
       END IF;
     END IF;
   END IF;
+
+  v_is_override := COALESCE(array_length(v_override_reasons, 1), 0) > 0;
 
   v_clean_reason := CASE
     WHEN p_status = 'rejected' THEN NULLIF(btrim(COALESCE(p_reason, '')), '')
@@ -240,7 +289,7 @@ BEGIN
    WHERE id = p_advance_id
      AND tenant_id = v_caller_tenant;
 
-  -- Write audit trail entry matching lib/utils/auditLogger.ts
+  -- Write audit trail entry matching lib/utils/auditLogger.ts (with explicit override flag)
   INSERT INTO public.system_audit_logs (
     tenant_id,
     actor_id,
@@ -265,7 +314,8 @@ BEGIN
     jsonb_build_object(
       'status', p_status,
       'reviewed_by', v_caller_uid,
-      'rejection_reason', v_clean_reason
+      'rejection_reason', v_clean_reason,
+      'override', v_is_override
     ),
     jsonb_build_object(
       'employee_id', v_adv.user_id,
@@ -273,7 +323,9 @@ BEGIN
       'amount', v_adv.amount,
       'month', v_adv.month,
       'status', p_status,
-      'rejection_reason', v_clean_reason
+      'rejection_reason', v_clean_reason,
+      'override', v_is_override,
+      'override_reasons', to_jsonb(v_override_reasons)
     )
   );
 
@@ -329,7 +381,9 @@ BEGIN
     'advance_id', p_advance_id,
     'status', p_status,
     'reviewed_by', v_caller_uid,
-    'rejection_reason', v_clean_reason
+    'rejection_reason', v_clean_reason,
+    'override', v_is_override,
+    'override_reasons', to_jsonb(v_override_reasons)
   );
 END;
 $$;
@@ -340,8 +394,8 @@ GRANT EXECUTE ON FUNCTION public.review_advance(uuid, text, text) TO authenticat
 
 -- ==============================================================================
 -- HOW TO ROLL BACK
--- Run `supabase/rollback/20261214_advances_review_manager.rollback.sql` to drop
--- `public.review_advance(uuid, text, text)`. Per Hard Rule 2 (never drop a column
--- on business tables), the nullable `reviewed_by`, `reviewed_at`, and
+-- Run `supabase/rollback/20261214120000_advances_review_manager.rollback.sql` to
+-- drop `public.review_advance(uuid, text, text)`. Per Hard Rule 2 (never drop a
+-- column on business tables), the nullable `reviewed_by`, `reviewed_at`, and
 -- `rejection_reason` columns on `public.advances` are left intact and harmless.
 -- ==============================================================================

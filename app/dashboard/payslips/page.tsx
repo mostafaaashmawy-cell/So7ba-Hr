@@ -171,8 +171,11 @@ export default function PayslipsPage() {
           .maybeSingle();
         assertNoPayrollQueryError(savedErr, 'saved payroll voucher', 'قسيمة الراتب المحفوظة', isRtl);
 
-        if (savedRecord?.details) {
-          const d = savedRecord.details as any;
+        if (savedRecord?.details && typeof savedRecord.details === 'object') {
+          const d = savedRecord.details as Partial<PayslipSummary> & {
+            commissionPaid?: number;
+            commission?: number;
+          };
           setPayslip({
             employee: emp,
             month: selectedMonth,

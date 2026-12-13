@@ -142,6 +142,9 @@ export const translations = {
     rejectionReasonPlaceholder: "Rejection reason (optional)...",
     advanceApprovedToast: "Salary advance approved and employee notified.",
     advanceRejectedToast: "Salary advance rejected and employee notified.",
+    advanceOverrideModalTitle: "Super Admin Policy Override Warning",
+    advanceOverrideModalDesc: "This advance exceeds one or more company advance policies. As Super Admin, you may override these limits — this exception will be recorded in the system audit trail.",
+    advanceOverrideConfirmBtn: "Confirm Override & Approve",
     egpCurrency: "EGP",
 
     // Auth Forgot / Reset Password (PR B3)
@@ -313,6 +316,9 @@ export const translations = {
     rejectionReasonPlaceholder: "سبب الرفض (اختياري)...",
     advanceApprovedToast: "تم اعتماد السلفة بنجاح وإشعار الموظف.",
     advanceRejectedToast: "تم رفض طلب السلفة وإشعار الموظف.",
+    advanceOverrideModalTitle: "تنبيه اعتماد استثنائي (تجاوز حدود سياسة السلف)",
+    advanceOverrideModalDesc: "يتجاوز طلب السلفة هذا واحداً أو أكثر من حدود سياسة السلف المعتمدة للشركة. بصفتك المشرف العام، يمكنك اعتماده استثنائياً وسيتم توثيق هذا التجاوز في سجل المراجعة الأمنية للنظام.",
+    advanceOverrideConfirmBtn: "تأكيد الاعتماد الاستثنائي",
     egpCurrency: "ج.م",
 
     // Auth Forgot / Reset Password (PR B3)

@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
+import { sanitizeRelativeRedirect } from '@/lib/utils/safeRedirect';
 
 const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
   'recovery',
@@ -11,32 +12,18 @@ const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
   'email_change',
 ]);
 
-/**
- * Validates that `next` is a safe same-origin relative path (same approach as app/login/page.tsx).
- * Rejects absolute URLs, protocol-relative `//`, backslash `/\`, and `/platform-admin`.
- */
-function sanitizeRelativeNextPath(rawNext: string | null): string {
-  const fallback = '/reset-password';
-  if (!rawNext) return fallback;
-  const trimmed = rawNext.trim();
-  if (
-    !trimmed.startsWith('/') ||
-    trimmed.startsWith('//') ||
-    trimmed.startsWith('/\\') ||
-    trimmed.includes('://') ||
-    trimmed.startsWith('/platform-admin')
-  ) {
-    return fallback;
-  }
-  return trimmed;
-}
+const PASSWORD_RECOVERY_COOKIE = 'so7ba_pw_recovery';
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
   const tokenHash = requestUrl.searchParams.get('token_hash');
   const rawType = requestUrl.searchParams.get('type');
-  const safeNextPath = sanitizeRelativeNextPath(requestUrl.searchParams.get('next'));
+  const safeNextPath = sanitizeRelativeRedirect(
+    requestUrl.searchParams.get('next'),
+    requestUrl.origin,
+    '/reset-password'
+  );
 
   const expiredUrl = new URL('/forgot-password?error=expired', requestUrl.origin);
 
@@ -73,13 +60,9 @@ export async function GET(request: NextRequest) {
   });
 
   let verified = false;
+  let isRecoveryFlow = false;
 
-  if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      verified = true;
-    }
-  } else if (tokenHash) {
+  if (tokenHash) {
     const otpType: EmailOtpType =
       rawType && ALLOWED_OTP_TYPES.has(rawType as EmailOtpType)
         ? (rawType as EmailOtpType)
@@ -90,6 +73,13 @@ export async function GET(request: NextRequest) {
     });
     if (!error) {
       verified = true;
+      isRecoveryFlow = otpType === 'recovery';
+    }
+  } else if (code) {
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (!error) {
+      verified = true;
+      isRecoveryFlow = rawType === 'recovery';
     }
   }
 
@@ -98,9 +88,23 @@ export async function GET(request: NextRequest) {
   }
 
   const destinationUrl = new URL(safeNextPath, requestUrl.origin);
+  if (destinationUrl.origin !== requestUrl.origin) {
+    return NextResponse.redirect(expiredUrl);
+  }
+
   const response = NextResponse.redirect(destinationUrl);
   for (const { name, value, options } of pendingCookies) {
     response.cookies.set(name, value, options);
+  }
+
+  if (isRecoveryFlow) {
+    response.cookies.set(PASSWORD_RECOVERY_COOKIE, '1', {
+      path: '/reset-password',
+      maxAge: 600, // 10 minutes
+      sameSite: 'lax',
+      secure: requestUrl.protocol === 'https:',
+      httpOnly: false,
+    });
   }
 
   return response;

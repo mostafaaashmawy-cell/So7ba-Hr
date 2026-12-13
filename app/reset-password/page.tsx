@@ -7,6 +7,18 @@ import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import HumAiLogo from '@/components/common/HumAiLogo';
 
+const RECOVERY_COOKIE_NAME = 'so7ba_pw_recovery';
+
+function hasRecoveryFlagCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return /(?:^|;\s*)so7ba_pw_recovery=1(?:;|$)/.test(document.cookie);
+}
+
+function clearRecoveryFlagCookie(): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${RECOVERY_COOKIE_NAME}=; Path=/reset-password; Max-Age=0; SameSite=Lax`;
+}
+
 export default function ResetPasswordPage() {
   const router = useRouter();
   const { language, setLanguage, t } = useLanguage();
@@ -23,30 +35,50 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     let active = true;
+    let authorizedViaEvent = false;
 
-    const verifySession = async () => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      // Only allow PASSWORD_RECOVERY event (or an active session accompanied by
+      // the short-lived recovery cookie set by /auth/callback when type=recovery).
+      if (event === 'PASSWORD_RECOVERY' && session) {
+        authorizedViaEvent = true;
+        setHasRecoverySession(true);
+        setCheckingSession(false);
+      }
+    });
+
+    const verifyRecoveryAuthorization = async () => {
       const {
         data: { session },
       } = await supabase.auth.getSession();
 
       if (!active) return;
 
-      if (session) {
+      if (session && hasRecoveryFlagCookie()) {
         setHasRecoverySession(true);
         setCheckingSession(false);
         return;
       }
 
-      // Brief grace window in case a hash-fragment recovery token is finishing initialization
+      // Allow a short window ONLY for a hash-fragment PASSWORD_RECOVERY event to fire.
+      // Any ordinary logged-in session without PASSWORD_RECOVERY or the recovery cookie
+      // is rejected and redirected to /forgot-password.
       const timer = window.setTimeout(async () => {
-        if (!active) return;
+        if (!active || authorizedViaEvent) return;
         const {
           data: { session: retrySession },
         } = await supabase.auth.getSession();
-        if (!active) return;
-        if (retrySession) {
+        if (!active || authorizedViaEvent) return;
+
+        if (retrySession && hasRecoveryFlagCookie()) {
           setHasRecoverySession(true);
           setCheckingSession(false);
+        } else if (retrySession) {
+          // Logged-in user without a recovery event/flag cannot reset password here
+          router.replace('/forgot-password');
         } else {
           router.replace('/forgot-password?error=expired');
         }
@@ -55,17 +87,7 @@ export default function ResetPasswordPage() {
       return () => window.clearTimeout(timer);
     };
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active) return;
-      if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
-        setHasRecoverySession(true);
-        setCheckingSession(false);
-      }
-    });
-
-    verifySession();
+    void verifyRecoveryAuthorization();
 
     return () => {
       active = false;
@@ -100,6 +122,7 @@ export default function ResetPasswordPage() {
         return;
       }
 
+      clearRecoveryFlagCookie();
       await supabase.auth.signOut();
       router.replace('/login?reset=1');
     } catch {

@@ -63,10 +63,12 @@ export default async function ManagerDashboardPage() {
     manager.tenant_name = tenantData.name;
   }
 
-  // Fetch Tenant Settings to check approval workflow & advance module flag
+  // Fetch Tenant Settings to check approval workflow & advance module policies
   const { data: tenantSettings } = await supabase
     .from('tenant_settings')
-    .select('leave_approval_mode, enable_advances')
+    .select(
+      'leave_approval_mode, enable_advances, max_advance_percentage, advance_eligibility_day, max_monthly_tenant_advance_budget'
+    )
     .eq('tenant_id', manager.tenant_id)
     .maybeSingle();
 
@@ -85,11 +87,13 @@ export default async function ManagerDashboardPage() {
     .filter((m) => m.id !== targetUserId && (manager.role === 'super_admin' || m.manager_id === targetUserId))
     .map((m) => m.id);
 
-  // Fetch Salary Advance Requests of direct reports (managers never review their own advances)
+  // Fetch Salary Advance Requests of direct reports (select only display-safe user columns)
   const { data: advanceRecords } = isAdvancesEnabled
     ? await supabase
         .from('advances')
-        .select('*, user:users!user_id(*)')
+        .select(
+          'id, tenant_id, user_id, amount, month, status, notes, reviewed_by, reviewed_at, rejection_reason, created_at, user:users!user_id(id, full_name, full_name_ar, full_name_en, job_title)'
+        )
         .eq('tenant_id', manager.tenant_id)
         .in('user_id', directReportIds.length > 0 ? directReportIds : ['00000000-0000-0000-0000-000000000000'])
         .order('created_at', { ascending: false })
@@ -176,9 +180,11 @@ export default async function ManagerDashboardPage() {
         {/* Team Salary Advances Approval Center (Direct Reports) */}
         {isAdvancesEnabled && (
           <TeamAdvanceApprovalCenter
-            initialAdvances={(advanceRecords as AdvanceRecord[]) || []}
+            initialAdvances={(advanceRecords as unknown as AdvanceRecord[]) || []}
             teamMembers={(teamMembers as UserProfile[]) || []}
             currentUserId={targetUserId}
+            currentUserRole={manager.role === 'super_admin' ? 'super_admin' : 'manager'}
+            tenantSettings={tenantSettings}
           />
         )}
 

@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Lock, Mail, ArrowRight, AlertCircle, CheckCircle2, ShieldCheck, RefreshCw } from 'lucide-react';
 import HumAiLogo from '@/components/common/HumAiLogo';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { sanitizeRelativeRedirect } from '@/lib/utils/safeRedirect';
 
 function LoginFormContent() {
   const [email, setEmail] = useState('');
@@ -45,11 +46,15 @@ function LoginFormContent() {
         let destination = '/dashboard/employee'; // safe default
         const userEmail = (data.user?.email || '').toLowerCase().trim();
 
+        const safeRedirect = redirectParam
+          ? sanitizeRelativeRedirect(redirectParam, window.location.origin, '')
+          : '';
+
         if (userEmail === 'ashmawy.ai25@gmail.com') {
           // Platform Owner strictly and exclusively goes to the Platform Super Console
           destination = '/platform-admin';
-        } else if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//') && !redirectParam.startsWith('/platform-admin')) {
-          destination = redirectParam;
+        } else if (safeRedirect) {
+          destination = safeRedirect;
         } else if (!profile?.tenant_id) {
           destination = '/onboarding';
         } else if (profile?.role === 'super_admin') {

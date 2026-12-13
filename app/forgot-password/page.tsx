@@ -60,7 +60,7 @@ function ForgotPasswordContent() {
           : window.location.origin
       ).replace(/\/+$/, '');
 
-      const redirectTo = `${baseOrigin}/auth/callback?next=/reset-password`;
+      const redirectTo = `${baseOrigin}/auth/callback?type=recovery&next=/reset-password`;
 
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo,
