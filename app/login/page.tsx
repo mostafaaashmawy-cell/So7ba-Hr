@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { Lock, Mail, ArrowRight, AlertCircle, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Lock, Mail, ArrowRight, AlertCircle, CheckCircle2, ShieldCheck, RefreshCw } from 'lucide-react';
 import HumAiLogo from '@/components/common/HumAiLogo';
+import { useLanguage } from '@/lib/context/LanguageContext';
 
 function LoginFormContent() {
   const [email, setEmail] = useState('');
@@ -15,8 +17,10 @@ function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = createClient();
+  const { t } = useLanguage();
 
   const redirectParam = searchParams.get('redirect');
+  const passwordWasReset = searchParams.get('reset') === '1';
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +106,13 @@ function LoginFormContent() {
           </p>
         </div>
 
+        {passwordWasReset && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2.5 font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{t('passwordResetSuccessBanner')}</span>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-400 text-xs flex items-center gap-2.5 font-medium">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -128,9 +139,17 @@ function LoginFormContent() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Password
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                Password
+              </label>
+              <Link
+                href="/forgot-password"
+                className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 hover:underline transition-colors"
+              >
+                {t('forgotPasswordLink')}
+              </Link>
+            </div>
             <div className="relative">
               <input
                 type="password"

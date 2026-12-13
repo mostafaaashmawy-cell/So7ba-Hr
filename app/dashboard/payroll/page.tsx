@@ -37,6 +37,11 @@ import {
   getCairoDateString,
   getPayrollCycleForMonth,
 } from '@/lib/utils/dateUtils';
+import {
+  assertNoPayrollQueryError,
+  computePayrollAbsence,
+  fetchApprovedLeaveDates,
+} from '@/lib/utils/payrollLeaves';
 
 interface FinancialAdjustment {
   id: string;
@@ -373,25 +378,14 @@ export default function PayrollPage() {
   const handleStatusAdvance = async (id: string, newStatus: 'approved' | 'rejected') => {
     setActionId(id);
     try {
-      const { error } = await supabase
-        .from('advances')
-        .update({ status: newStatus })
-        .eq('id', id)
-        .eq('tenant_id', currentUser?.tenant_id ?? '');
+      const { error } = await supabase.rpc('review_advance', {
+        p_advance_id: id,
+        p_status: newStatus,
+        p_reason: null,
+      });
 
       if (error) throw error;
       setAdvances(advances.map((a) => (a.id === id ? { ...a, status: newStatus } : a)));
-
-      if (currentUser?.tenant_id) {
-        logAuditAction(supabase, {
-          tenant_id: currentUser.tenant_id,
-          actor_id: currentUser.id,
-          action_type: newStatus === 'approved' ? 'APPROVE_ADVANCE' : 'REJECT_ADVANCE',
-          entity_name: 'advances',
-          entity_id: id,
-          details: { status: newStatus },
-        });
-      }
       await loadData();
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : 'Action failed';
@@ -404,19 +398,21 @@ export default function PayrollPage() {
 
   // Compile Payslip
   const compilePayslip = async () => {
-    if (!selectedEmployee || !selectedMonth || !currentUser) return;
+    if (!selectedEmployee || !selectedMonth || !currentUser || !currentUser.tenant_id) return;
     setLoading(true);
+    setMsg(null);
 
     try {
       const emp = employees.find((e) => e.id === selectedEmployee);
       if (!emp) throw new Error('Employee record missing');
 
       // 0. Load Tenant Settings & Financial Cycle Cutoff Day
-      const { data: tenantSettings } = await supabase
+      const { data: tenantSettings, error: settingsErr } = await supabase
         .from('tenant_settings')
         .select('*')
         .eq('tenant_id', currentUser.tenant_id)
         .maybeSingle();
+      assertNoPayrollQueryError(settingsErr, 'company settings', 'إعدادات الشركة', isRtl);
 
       const settings: TenantSettings | null =
         (tenantSettings as TenantSettings) || globalSettings;
@@ -425,13 +421,14 @@ export default function PayrollPage() {
       const { startStr, endStr } = getPayrollCycleForMonth(selectedMonth, cycleCutoff);
 
       // Check for saved payroll record for this employee and month
-      const { data: existingRecord } = await supabase
+      const { data: existingRecord, error: existingErr } = await supabase
         .from('payroll_records')
         .select('*')
         .eq('tenant_id', currentUser.tenant_id)
         .eq('user_id', emp.id)
         .eq('month', selectedMonth)
         .maybeSingle();
+      assertNoPayrollQueryError(existingErr, 'saved payroll record', 'مسير الراتب المحفوظ', isRtl);
 
       // Check previous month for carried deferred commission
       const [yNum, mNum] = selectedMonth.split('-').map(Number);
@@ -441,13 +438,14 @@ export default function PayrollPage() {
       const prevMonthNum = prevMonthIndex < 0 ? 12 : prevMonthIndex + 1;
       const prevMonthStr = `${prevYear}-${String(prevMonthNum).padStart(2, '0')}`;
 
-      const { data: prevRecord } = await supabase
+      const { data: prevRecord, error: prevErr } = await supabase
         .from('payroll_records')
         .select('commission_deferred')
         .eq('tenant_id', currentUser.tenant_id)
         .eq('user_id', emp.id)
         .eq('month', prevMonthStr)
         .maybeSingle();
+      assertNoPayrollQueryError(prevErr, 'previous month commission', 'عمولات الشهر السابق المؤجلة', isRtl);
 
       const carriedDeferredCommission = Number(prevRecord?.commission_deferred || 0);
 
@@ -457,7 +455,7 @@ export default function PayrollPage() {
       let commission = 0;
 
       if (settings?.enable_commissions !== false) {
-        const { data: sales } = await supabase
+        const { data: sales, error: salesErr } = await supabase
           .from('sales_logs')
           .select('amount, commission_rate, commission_earned')
           .eq('tenant_id', currentUser.tenant_id)
@@ -465,6 +463,7 @@ export default function PayrollPage() {
           .eq('status', 'approved')
           .gte('date', startStr)
           .lte('date', endStr);
+        assertNoPayrollQueryError(salesErr, 'sales commissions', 'سجل المبيعات والعمولات', isRtl);
 
         totalSales = sales
           ? sales.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0)
@@ -475,7 +474,7 @@ export default function PayrollPage() {
       }
 
       // 2. Fetch Adjustments (Approved Bonuses & Penalties)
-      const { data: userAdj } = await supabase
+      const { data: userAdj, error: adjErr } = await supabase
         .from('financial_adjustments')
         .select('amount, type, status')
         .eq('tenant_id', currentUser.tenant_id)
@@ -483,6 +482,7 @@ export default function PayrollPage() {
         .eq('status', 'approved')
         .gte('month', startStr)
         .lte('month', endStr);
+      assertNoPayrollQueryError(adjErr, 'financial adjustments', 'المكافآت والجزاءات المالية', isRtl);
 
       let bonuses = 0;
       let penalties = 0;
@@ -500,13 +500,14 @@ export default function PayrollPage() {
       // 3. Fetch Automatically Approved Advances
       let totalAdvances = 0;
       if (settings?.enable_advances !== false) {
-        const { data: userAdv } = await supabase
+        const { data: userAdv, error: advErr } = await supabase
           .from('advances')
           .select('amount')
           .eq('tenant_id', currentUser.tenant_id)
           .eq('user_id', emp.id)
           .eq('month', startStr)
           .eq('status', 'approved');
+        assertNoPayrollQueryError(advErr, 'salary advances', 'السلف المعتمدة', isRtl);
 
         totalAdvances = userAdv
           ? userAdv.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0)
@@ -514,13 +515,14 @@ export default function PayrollPage() {
       }
 
       // 4. Fetch Attendance & Compute Lateness / Work Shortage
-      const { data: checkins } = await supabase
+      const { data: checkins, error: attErr } = await supabase
         .from('attendance')
         .select('*')
         .eq('tenant_id', currentUser.tenant_id)
         .eq('user_id', emp.id)
         .gte('date', startStr)
         .lte('date', endStr);
+      assertNoPayrollQueryError(attErr, 'attendance records', 'سجلات الحضور والانصراف', isRtl);
 
       const fullBasicSalary = Number(emp.basic_salary ?? 0);
       let empBasicSalary = fullBasicSalary;
@@ -635,29 +637,25 @@ export default function PayrollPage() {
       const lateDaysCount = lateDetailsList.length;
       latenessDeductions = Math.round(latenessDeductions);
 
-      // 4b. Fetch Approved Leaves & Compute Unexcused Absence Days
-      const { data: approvedLeaves } = await supabase
-        .from('leaves')
-        .select('start_date, end_date, type')
-        .eq('tenant_id', currentUser.tenant_id)
-        .eq('user_id', emp.id)
-        .eq('status', 'approved')
-        .lte('start_date', endStr)
-        .gte('end_date', startStr);
+      // 4b. Fetch Approved Single-Day Leaves from `leaves_permissions` & Compute Unexcused Absence Days
+      const { paidExcusedDates } = await fetchApprovedLeaveDates(supabase, {
+        tenantId: currentUser.tenant_id,
+        userId: emp.id,
+        startStr,
+        endStr,
+        isRtl,
+      });
 
       const todayCairoStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-      // Only evaluate past and current days up to today
-      const evalEndDate = endStr < todayCairoStr ? endStr : todayCairoStr;
 
-      const scheduledWorkDays: string[] = (
+      const scheduledWorkDays: string[] =
         emp.custom_schedule_enabled && emp.custom_work_days && emp.custom_work_days.length > 0
           ? emp.custom_work_days
           : emp.shift?.work_days && emp.shift.work_days.length > 0
-          ? emp.shift.work_days
-          : settings?.work_days && settings.work_days.length > 0
-          ? settings.work_days
-          : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']
-      );
+            ? emp.shift.work_days
+            : settings?.work_days && settings.work_days.length > 0
+              ? settings.work_days
+              : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 
       const attendedDatesSet = new Set<string>();
       if (checkins) {
@@ -669,39 +667,17 @@ export default function PayrollPage() {
         });
       }
 
-      const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      const absentDatesList: string[] = [];
-
-      const [startYear, startMonthNum, startDayNum] = startStr.split('-').map(Number);
-      const [evalYear, evalMonthNum, evalDayNum] = evalEndDate.split('-').map(Number);
-      const curDate = new Date(startYear, startMonthNum - 1, startDayNum);
-      const stopDate = new Date(evalYear, evalMonthNum - 1, evalDayNum);
-
-      while (curDate <= stopDate) {
-        const y = curDate.getFullYear();
-        const m = String(curDate.getMonth() + 1).padStart(2, '0');
-        const d = String(curDate.getDate()).padStart(2, '0');
-        const dateIsoStr = `${y}-${m}-${d}`;
-        const dayName = dayNames[curDate.getDay()];
-
-        const isEmployed = (!emp.hire_date || emp.hire_date <= dateIsoStr) &&
-                           (!emp.contract_end_date || emp.contract_end_date >= dateIsoStr);
-        const isWorkDay = scheduledWorkDays.includes(dayName);
-
-        if (isEmployed && isWorkDay) {
-          const hasLeave = approvedLeaves?.some((l) => l.start_date <= dateIsoStr && dateIsoStr <= l.end_date);
-          const hasAttended = attendedDatesSet.has(dateIsoStr);
-
-          if (!hasLeave && !hasAttended) {
-            absentDatesList.push(dateIsoStr);
-          }
-        }
-
-        curDate.setDate(curDate.getDate() + 1);
-      }
-
-      const absentDaysCount = absentDatesList.length;
-      const absenceDeductions = Math.round(absentDaysCount * dailyRate);
+      const { absentDatesList, absentDaysCount, absenceDeductions } = computePayrollAbsence({
+        startStr,
+        endStr,
+        todayCairoStr,
+        scheduledWorkDays,
+        attendedDatesSet,
+        paidExcusedDates,
+        hireDate: emp.hire_date,
+        contractEndDate: emp.contract_end_date,
+        dailyRate,
+      });
 
       // 5. Calculate Overtime if enabled
       let overtimePay = 0;
@@ -828,6 +804,8 @@ export default function PayrollPage() {
       setCustomPartialCommission(commissionPaid);
       setShowPayslip(true);
     } catch (e: unknown) {
+      setPayslipData(null);
+      setShowPayslip(false);
       const errMsg = e instanceof Error ? e.message : 'Payslip compilation failed';
       setMsg({ text: errMsg, error: true });
     } finally {
