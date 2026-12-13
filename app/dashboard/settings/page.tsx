@@ -189,6 +189,7 @@ export default function SettingsHubPage() {
   const [lateTier3Deduction, setLateTier3Deduction] = useState<number>(1.0);
   const [minuteDeductionRate, setMinuteDeductionRate] = useState<number>(0.005);
   const [resolvingMapIndex, setResolvingMapIndex] = useState<number | null>(null);
+  const [mapResolveErrors, setMapResolveErrors] = useState<Record<number, string>>({});
 
   // Monthly Payroll Financial Cycle
   const [payrollCycleStartDay, setPayrollCycleStartDay] = useState<number>(1);
@@ -370,6 +371,12 @@ export default function SettingsHubPage() {
     const next = [...branches];
     next[idx] = { ...next[idx], map_url: trimmed };
     setBranches(next);
+    setMapResolveErrors((prev) => {
+      if (!prev[idx]) return prev;
+      const copy = { ...prev };
+      delete copy[idx];
+      return copy;
+    });
 
     if (!trimmed) return;
 
@@ -391,8 +398,8 @@ export default function SettingsHubPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: trimmed }),
       });
-      const data = await res.json();
-      if (data.success && data.lat && data.lng) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && typeof data.lat === 'number' && typeof data.lng === 'number') {
         setBranches((prev) => {
           const list = [...prev];
           if (list[idx]) {
@@ -405,9 +412,33 @@ export default function SettingsHubPage() {
           }
           return list;
         });
+      } else {
+        const errMsg =
+          res.status === 401
+            ? isRtl
+              ? 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى لاستخراج الإحداثيات.'
+              : 'Session expired. Please sign in again to resolve map links.'
+            : res.status === 429
+              ? isRtl
+                ? 'محاولات كثيرة متتالية. يرجى الانتظار دقائق ثم المحاولة مجدداً.'
+                : 'Too many attempts. Please wait a few minutes and try again.'
+              : res.status === 400
+                ? isRtl
+                  ? 'يرجى لصق رابط صالح من خرائط Google فقط (https://maps.app.goo.gl أو google.com/maps).'
+                  : 'Please paste a valid HTTPS Google Maps link (maps.app.goo.gl or google.com/maps).'
+                : isRtl
+                  ? 'تعذر استخراج الإحداثيات من هذا الرابط. الصق رابط مشاركة لموقع محدد أو أدخل خطوط الطول والعرض يدوياً.'
+                  : 'Could not extract coordinates from this link. Paste a pinned Google Maps link or enter lat/lng manually.';
+        setMapResolveErrors((prev) => ({ ...prev, [idx]: errMsg }));
       }
     } catch (e) {
       console.error('Failed to resolve maps link:', e);
+      setMapResolveErrors((prev) => ({
+        ...prev,
+        [idx]: isRtl
+          ? 'تعذر الاتصال بخدمة تحديد الموقع. يمكنك إدخال الإحداثيات يدوياً.'
+          : 'Could not reach the location resolver. You can enter coordinates manually.',
+      }));
     } finally {
       setResolvingMapIndex(null);
     }
@@ -1432,6 +1463,11 @@ export default function SettingsHubPage() {
                           <div className="mt-1 flex items-center gap-1.5 text-[10px] text-amber-600 dark:text-amber-400 font-bold animate-pulse">
                             <RefreshCw className="w-3 h-3 animate-spin" />
                             <span>{isRtl ? 'جاري تحديد إحداثيات الموقع بدقة من جوجل...' : 'Resolving accurate coordinates from Google Maps link...'}</span>
+                          </div>
+                        ) : mapResolveErrors[idx] ? (
+                          <div className="mt-1 flex items-center gap-1.5 text-[10px] text-rose-600 dark:text-rose-400 font-semibold">
+                            <AlertCircle className="w-3 h-3 shrink-0" />
+                            <span>{mapResolveErrors[idx]}</span>
                           </div>
                         ) : branch.lat && branch.lng ? (
                           <div className="mt-1 flex items-center gap-2 text-[10px]">

@@ -31,6 +31,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import { exportToCSV } from '@/lib/utils/csvExport';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { formatAuditSummary } from '@/lib/utils/auditDiffFormatter';
+import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
 
 interface EmployeeManagementProps {
   initialUsers: UserProfile[];
@@ -268,15 +269,15 @@ export default function EmployeeManagement({
           manager_id: editForm.manager_id || null,
           mobile: editForm.mobile || null,
           id_number: editForm.id_number || null,
-          id_photo_url: editForm.id_photo_url || null,
+          id_photo_url: canonicalEmployeeDocumentRef(editForm.id_photo_url),
           age: editForm.age || null,
           birth_date: editForm.birth_date || null,
-          birth_cert_url: editForm.birth_cert_url || null,
+          birth_cert_url: canonicalEmployeeDocumentRef(editForm.birth_cert_url),
           qualification: editForm.qualification || null,
-          qualification_url: editForm.qualification_url || null,
+          qualification_url: canonicalEmployeeDocumentRef(editForm.qualification_url),
           address: editForm.address || null,
           job_title: editForm.job_title || null,
-          criminal_record_url: editForm.criminal_record_url || null,
+          criminal_record_url: canonicalEmployeeDocumentRef(editForm.criminal_record_url),
           department_id: editForm.department_id || null,
           payment_method: editForm.payment_method || null,
           income_tax_rate: editForm.income_tax_rate || 0,
