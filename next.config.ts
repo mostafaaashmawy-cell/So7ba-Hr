@@ -1,31 +1,38 @@
 import type { NextConfig } from 'next';
 
+const PRODUCTION_SUPABASE_HTTP_ORIGIN = 'https://uzlzukfrvnwkbvwdcusz.supabase.co';
+const PRODUCTION_SUPABASE_WS_ORIGIN = 'wss://uzlzukfrvnwkbvwdcusz.supabase.co';
+
 function buildCspHeaderValue(): string {
-  let supabaseHttpOrigin = '';
-  let supabaseWsOrigin = '';
+  const httpOrigins = new Set<string>([PRODUCTION_SUPABASE_HTTP_ORIGIN]);
+  const wsOrigins = new Set<string>([PRODUCTION_SUPABASE_WS_ORIGIN]);
 
   const rawSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   if (rawSupabaseUrl) {
+    let parsed: URL;
     try {
-      const parsed = new URL(rawSupabaseUrl);
-      supabaseHttpOrigin = parsed.origin;
-      const wsProtocol = parsed.protocol === 'http:' ? 'ws:' : 'wss:';
-      supabaseWsOrigin = `${wsProtocol}//${parsed.host}`;
+      parsed = new URL(rawSupabaseUrl);
     } catch {
-      // Leave empty if malformed; 'self' remains enforced
+      throw new Error(
+        `[next.config.ts] Invalid NEXT_PUBLIC_SUPABASE_URL ("${rawSupabaseUrl}") while building Content-Security-Policy.`
+      );
     }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error(
+        `[next.config.ts] NEXT_PUBLIC_SUPABASE_URL must use https:// or http:// (got "${parsed.protocol}").`
+      );
+    }
+    httpOrigins.add(parsed.origin);
+    const wsProtocol = parsed.protocol === 'http:' ? 'ws:' : 'wss:';
+    wsOrigins.add(`${wsProtocol}//${parsed.host}`);
   }
 
   const isDev = process.env.NODE_ENV === 'development';
   const scriptSrc = isDev
     ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
     : "script-src 'self' 'unsafe-inline'";
-  const imgSrc = ['img-src', "'self'", 'data:', 'blob:', supabaseHttpOrigin]
-    .filter(Boolean)
-    .join(' ');
-  const connectSrc = ['connect-src', "'self'", supabaseHttpOrigin, supabaseWsOrigin]
-    .filter(Boolean)
-    .join(' ');
+  const imgSrc = ['img-src', "'self'", 'data:', 'blob:', ...httpOrigins].join(' ');
+  const connectSrc = ['connect-src', "'self'", ...httpOrigins, ...wsOrigins].join(' ');
 
   return [
     "default-src 'self'",

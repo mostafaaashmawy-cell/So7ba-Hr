@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Proof script for 20261213_security_attendance_sales_buckets.sql (PR A)
+-- Proof script for 20261213120000_security_attendance_sales_buckets.sql (PR A)
 --
 -- Run ONLY against a LOCAL or STAGING database after applying the migration.
 -- NEVER run against production (uzlzukfrvnwkbvwdcusz).

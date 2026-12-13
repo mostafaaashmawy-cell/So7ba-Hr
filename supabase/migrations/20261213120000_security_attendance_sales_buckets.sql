@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Migration: 20261213_security_attendance_sales_buckets.sql
+-- Migration: 20261213120000_security_attendance_sales_buckets.sql
 -- PR A — Security Hardening (Storage twin bucket, Attendance self-edit guard,
 --        Sales logs team scoping)
 --
@@ -26,7 +26,7 @@
 --      rows or own pending rows), and super_admins retain full tenant scope.
 --
 -- Apply only after owner review. Do NOT apply automatically to production.
--- Rollback file: supabase/rollback/20261213_security_attendance_sales_buckets.rollback.sql
+-- Rollback file: supabase/rollback/20261213120000_security_attendance_sales_buckets.rollback.sql
 -- Proof script:  supabase/tests/security_attendance_sales_buckets.sql
 -- ==============================================================================
 
@@ -396,7 +396,7 @@ CREATE POLICY "Sales: delete by admin or self pending" ON public.sales_logs
 
 -- ==============================================================================
 -- HOW TO ROLL BACK
--- Run `supabase/rollback/20261213_security_attendance_sales_buckets.rollback.sql`
+-- Run `supabase/rollback/20261213120000_security_attendance_sales_buckets.rollback.sql`
 -- to remove `trg_guard_attendance_employee_edit`, restore the pre-PR-A
 -- `attendance` and `sales_logs` policies, drop `guard_attendance_employee_edit()`
 -- and `is_direct_report(uuid)`, and (if desired) restore `employee_documents`

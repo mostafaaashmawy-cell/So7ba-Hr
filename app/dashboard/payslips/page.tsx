@@ -96,7 +96,7 @@ export default function PayslipsPage() {
       if (!profile) return;
       setCurrentUser(profile as UserProfile);
 
-      if (profile.role === 'super_admin' || profile.role === 'manager') {
+      if (profile.role === 'super_admin') {
         const { data: emps } = await supabase
           .from('users')
           .select('*, department:departments(*), shift:shifts(*)')
@@ -106,6 +106,23 @@ export default function PayslipsPage() {
         if (emps) {
           setEmployees(emps as UserProfile[]);
           setSelectedEmpId(authUser.id); // Default to current user
+        }
+      } else if (profile.role === 'manager') {
+        // Managers can only view their own payslip and their direct reports
+        // (`users.manager_id = auth.uid()`), matching `sales_logs` RLS visibility.
+        const { data: emps } = await supabase
+          .from('users')
+          .select('*, department:departments(*), shift:shifts(*)')
+          .eq('tenant_id', profile.tenant_id)
+          .or(`id.eq.${authUser.id},manager_id.eq.${authUser.id}`)
+          .order('full_name');
+
+        if (emps && emps.length > 0) {
+          setEmployees(emps as UserProfile[]);
+          setSelectedEmpId(authUser.id);
+        } else {
+          setEmployees([profile as UserProfile]);
+          setSelectedEmpId(authUser.id);
         }
       } else {
         // Regular employee is locked to their own ID
@@ -124,7 +141,9 @@ export default function PayslipsPage() {
     async function compile() {
       setLoading(true);
       try {
-        const emp = employees.find((e) => e.id === selectedEmpId) || currentUser;
+        const emp =
+          employees.find((e) => e.id === selectedEmpId) ||
+          (selectedEmpId === currentUser?.id ? currentUser : null);
         if (!emp) return;
 
         const startStr = `${selectedMonth}-01`;
@@ -155,8 +174,11 @@ export default function PayslipsPage() {
           .eq('month', selectedMonth)
           .maybeSingle();
 
-        if (savedRecord?.details) {
-          const d = savedRecord.details as any;
+        if (savedRecord?.details && typeof savedRecord.details === 'object') {
+          const d = savedRecord.details as Partial<PayslipSummary> & {
+            commissionPaid?: number;
+            commission?: number;
+          };
           setPayslip({
             employee: emp,
             month: selectedMonth,

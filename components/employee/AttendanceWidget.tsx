@@ -26,6 +26,20 @@ interface AttendanceWidgetProps {
   initialAttendance: AttendanceRecord[];
 }
 
+function formatAttendanceWriteError(rawMessage: string, isRtl: boolean): string {
+  const lower = (rawMessage || '').toLowerCase();
+  if (
+    lower.includes('within 15 minutes of current server time') ||
+    lower.includes('5 minutes from current server time') ||
+    lower.includes('africa/cairo date of check_in_time')
+  ) {
+    return isRtl
+      ? 'تعذر تسجيل الحضور/الانصراف بسبب عدم تطابق ساعة جهازك مع التوقيت الرسمي للخادم. يرجى تفعيل الضبط التلقائي للوقت والتاريخ في إعدادات جهازك ثم المحاولة مجدداً.'
+      : 'Could not record attendance because your device clock is out of sync with server time. Please enable automatic date & time on your device and try again.';
+  }
+  return rawMessage;
+}
+
 export default function AttendanceWidget({ userId, initialAttendance }: AttendanceWidgetProps) {
   const { t, isRtl } = useLanguage();
   const [sessions, setSessions] = useState<AttendanceRecord[]>(initialAttendance);
@@ -211,7 +225,7 @@ export default function AttendanceWidget({ userId, initialAttendance }: Attendan
       .single();
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatAttendanceWriteError(error.message, isRtl));
     } else if (data) {
       setSessions([data as AttendanceRecord, ...sessions]);
       if (tenantId) {
@@ -271,7 +285,7 @@ export default function AttendanceWidget({ userId, initialAttendance }: Attendan
       .single();
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(formatAttendanceWriteError(error.message, isRtl));
     } else if (data) {
       setSessions(sessions.map((s) => (s.id === latestSession.id ? (data as AttendanceRecord) : s)));
       if (tenantId) {

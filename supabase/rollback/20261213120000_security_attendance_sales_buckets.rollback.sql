@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Rollback for: 20261213_security_attendance_sales_buckets.sql
+-- Rollback for: 20261213120000_security_attendance_sales_buckets.sql
 --
 -- WARNING: Applying this rollback re-opens:
 --   1. Employee self-editing of arbitrary columns on own `public.attendance` rows.
