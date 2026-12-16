@@ -7,6 +7,8 @@
  * Run with: node scripts/test-payroll-leaves.mjs
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   PayrollDataFetchError,
   assertNoPayrollQueryError,
@@ -163,6 +165,44 @@ await runCase('B2 flags basic_salary = 0, over 50% cap, and over company budget 
 
   // Expect: zero basic salary + exceeds 50% salary cap (0 EGP) + exceeds 5,000 EGP company budget (4,000 + 2,000 = 6,000)
   assert.equal(warnings.length, 3);
+});
+
+// ---------------------------------------------------------------------------
+// 4. Hotfix regression check — `sales_logs` selects must not reference missing columns
+// ---------------------------------------------------------------------------
+await runCase('sales_logs queries never select non-existent commission_rate or commission_earned columns', async () => {
+  const roots = ['app', 'components', 'lib'];
+  const violations = [];
+
+  function walk(dir) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && /\.(ts|tsx|js|mjs)$/.test(entry.name)) {
+        const content = fs.readFileSync(fullPath, 'utf8');
+        const regex = /\.from\(\s*['"]sales_logs['"]\s*\)[\s\S]{0,160}?\.select\(\s*(['"`])([\s\S]*?)\1\s*\)/g;
+        let match;
+        while ((match = regex.exec(content)) !== null) {
+          const selectClause = match[2];
+          if (/\bcommission_rate\b|\bcommission_earned\b/.test(selectClause)) {
+            violations.push(`${fullPath}: .select(${JSON.stringify(selectClause)})`);
+          }
+        }
+      }
+    }
+  }
+
+  for (const root of roots) {
+    walk(path.resolve(process.cwd(), root));
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Found sales_logs select referencing missing columns:\n${violations.join('\n')}`
+  );
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
