@@ -32,6 +32,7 @@ import {
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import Link from 'next/link';
+import TenantSeatStatusCard from '@/components/common/TenantSeatStatusCard';
 import {
   EMPLOYEE_DOCUMENTS_BUCKET,
   canonicalEmployeeDocumentRef,
@@ -724,6 +725,10 @@ export default function SettingsHubPage() {
             </Link>
           </div>
         </div>
+
+        {currentUser?.tenant_id && (
+          <TenantSeatStatusCard tenantId={currentUser.tenant_id} />
+        )}
 
         {msg && (
           <div

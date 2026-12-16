@@ -51,6 +51,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import { exportToCSV } from '@/lib/utils/csvExport';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import DocumentUploader from '@/components/common/DocumentUploader';
+import TenantSeatStatusCard, { TenantSeatStatusInfo } from '@/components/common/TenantSeatStatusCard';
 import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
 
 const MILITARY_STATUS_OPTIONS: { value: MilitaryStatus; labelEn: string; labelAr: string }[] = [
@@ -196,6 +197,7 @@ export default function EmployeeDirectoryPage() {
   const [todayPresentCount, setTodayPresentCount] = useState<number>(0);
   const [todayLeaveCount, setTodayLeaveCount] = useState<number>(0);
   const [maxEmployees, setMaxEmployees] = useState<number | null>(null);
+  const [seatStatus, setSeatStatus] = useState<TenantSeatStatusInfo | null>(null);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -480,6 +482,24 @@ export default function EmployeeDirectoryPage() {
 
   // Open Create Modal
   const handleCreate = () => {
+    if (seatStatus && !seatStatus.goodStanding) {
+      setMsg({
+        text: isRtl
+          ? 'الاشتراك غير سارٍ حالياً. يرجى تجديد الاشتراك لإضافة موظفين جدد (تعديل الموظفين الحاليين متاح بالكامل).'
+          : 'Subscription is not in good standing. Renew your subscription to add new employees (editing existing employees remains available).',
+        error: true,
+      });
+      return;
+    }
+    if (seatStatus && seatStatus.max !== null && seatStatus.used >= seatStatus.max) {
+      setMsg({
+        text: isRtl
+          ? `تم الوصول للحد الأقصى للمقاعد المتاحة (${seatStatus.used} من ${seatStatus.max}). يرجى ترقية الباقة أو إضافة مقاعد إضافية.`
+          : `Seat limit reached (${seatStatus.used} / ${seatStatus.max} seats). Upgrade your plan or add extra seats to add more employees.`,
+        error: true,
+      });
+      return;
+    }
     setModalMode('create');
     setActiveModalTab('identity');
     setMsg(null);
@@ -781,6 +801,47 @@ export default function EmployeeDirectoryPage() {
             )}
           </div>
         </div>
+
+        {/* Plan Tier & Seat Usage Status Card */}
+        {isSuperAdmin && currentUser?.tenant_id && (
+          <TenantSeatStatusCard
+            tenantId={currentUser.tenant_id}
+            compact
+            onStatusLoaded={(nextStatus) => {
+              setSeatStatus(nextStatus);
+              if (nextStatus.max !== null) {
+                setMaxEmployees(nextStatus.max);
+              }
+            }}
+          />
+        )}
+
+        {msg && !isModalOpen && (
+          <div
+            className={`p-3.5 rounded-2xl border text-xs flex items-center justify-between gap-2 ${
+              msg.error
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {msg.error ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span className="font-bold">{msg.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMsg(null)}
+              aria-label={isRtl ? 'إغلاق' : 'Close'}
+              className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Quick Stats Metric Ribbon */}
         {/* Quick Stats Metric Ribbon: Key Operational HR Indicators */}

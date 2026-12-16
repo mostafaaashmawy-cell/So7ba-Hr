@@ -21,9 +21,15 @@ import ActivationsTab from '@/components/platform-admin/ActivationsTab';
 import ClientDetailsModal from '@/components/platform-admin/ClientDetailsModal';
 import NewOrderModal from '@/components/platform-admin/NewOrderModal';
 import InvoiceModal from '@/components/platform-admin/InvoiceModal';
-import NewActivationModal from '@/components/platform-admin/NewActivationModal';
+import NewActivationModal, { NewActivationPayload } from '@/components/platform-admin/NewActivationModal';
 import NewAdSpendModal from '@/components/platform-admin/NewAdSpendModal';
 import { exportToCSV } from '@/lib/utils/csvExport';
+import {
+  OrderKind,
+  computeMaxEmployeesAfterAddon,
+  isPlanTier,
+  seatCap,
+} from '@/lib/plans';
 import { ShieldAlert, Lock, ArrowLeft, RefreshCw } from 'lucide-react';
 import HumAiLogo from '@/components/common/HumAiLogo';
 
@@ -59,8 +65,21 @@ export default function PlatformAdminPage() {
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [isAdSpendModalOpen, setIsAdSpendModalOpen] = useState(false);
   const [preselectedTenantForOrder, setPreselectedTenantForOrder] = useState<TenantRecord | null>(null);
+  const [orderModalInitialKind, setOrderModalInitialKind] = useState<OrderKind>('subscription');
+  const [orderModalParentOrderId, setOrderModalParentOrderId] = useState<string | null>(null);
   const [selectedClientForModal, setSelectedClientForModal] = useState<TenantRecord | null>(null);
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<SubscriptionOrderRecord | null>(null);
+
+  const openOrderModal = (
+    tenant: TenantRecord | null = null,
+    kind: OrderKind = 'subscription',
+    parentOrderId: string | null = null
+  ) => {
+    setPreselectedTenantForOrder(tenant);
+    setOrderModalInitialKind(kind);
+    setOrderModalParentOrderId(parentOrderId);
+    setIsOrderModalOpen(true);
+  };
 
   // Verify Master Platform Admin Authorization
   useEffect(() => {
@@ -119,10 +138,21 @@ export default function PlatformAdminPage() {
             id: t.id,
             name: t.name,
             plan: t.plan || 'enterprise',
-            subscription_status: (t.subscription_status as any) || 'active',
-            subscription_plan: (t.subscription_plan as any) || 'annual',
+            plan_tier: isPlanTier(t.plan_tier) ? t.plan_tier : null,
+            subscription_status:
+              t.subscription_status === 'suspended' || t.subscription_status === 'expired'
+                ? t.subscription_status
+                : 'active',
+            subscription_plan:
+              t.subscription_plan === 'monthly' ||
+              t.subscription_plan === 'semi_annual' ||
+              t.subscription_plan === 'annual' ||
+              t.subscription_plan === 'enterprise' ||
+              t.subscription_plan === 'custom'
+                ? t.subscription_plan
+                : 'annual',
             subscription_expires_at: t.subscription_expires_at || null,
-            max_employees: t.max_employees || 50,
+            max_employees: typeof t.max_employees === 'number' ? t.max_employees : null,
             contact_email: t.contact_email || null,
             contact_phone: t.contact_phone || null,
             created_at: t.created_at,
@@ -219,10 +249,11 @@ export default function PlatformAdminPage() {
       .from('tenants')
       .update({
         name: updatedData.name,
+        plan_tier: updatedData.plan_tier ?? null,
         subscription_status: updatedData.subscription_status,
         subscription_plan: updatedData.subscription_plan,
-        max_employees: updatedData.max_employees,
-        subscription_expires_at: updatedData.subscription_expires_at,
+        max_employees: updatedData.max_employees ?? null,
+        subscription_expires_at: updatedData.subscription_expires_at ?? null,
         contact_email: updatedData.contact_email,
         contact_phone: updatedData.contact_phone,
       })
@@ -236,8 +267,9 @@ export default function PlatformAdminPage() {
     orderData: Partial<SubscriptionOrderRecord>,
     autoExtendTenant: boolean
   ) => {
+    const kind: OrderKind = orderData.order_kind === 'seat_addon' ? 'seat_addon' : 'subscription';
     // 1. Insert Order
-    const { data: newOrder, error: orderErr } = await supabase
+    const { error: orderErr } = await supabase
       .from('subscription_orders')
       .insert({
         order_number: orderData.order_number,
@@ -245,14 +277,27 @@ export default function PlatformAdminPage() {
         company_name: orderData.company_name,
         admin_email: orderData.admin_email || null,
         admin_phone: orderData.admin_phone || null,
+        order_kind: kind,
+        parent_order_id: kind === 'seat_addon' ? orderData.parent_order_id || null : null,
+        plan_tier: orderData.plan_tier ?? null,
         plan_type: orderData.plan_type || 'annual',
-        billing_cycle: orderData.billing_cycle || 'annual',
+        billing_cycle: orderData.billing_cycle || orderData.plan_type || 'annual',
+        extra_seats:
+          orderData.extra_seats !== undefined && orderData.extra_seats !== null
+            ? Number(orderData.extra_seats)
+            : null,
+        extra_seat_unit_price:
+          orderData.extra_seat_unit_price !== undefined && orderData.extra_seat_unit_price !== null
+            ? Number(orderData.extra_seat_unit_price)
+            : null,
         amount: orderData.amount || 0,
         currency: 'EGP',
         payment_method: orderData.payment_method || 'bank_transfer',
         payment_status: orderData.payment_status || 'paid',
         payment_reference: orderData.payment_reference || null,
         invoice_date: orderData.invoice_date,
+        starts_at: orderData.starts_at || null,
+        expires_at: orderData.expires_at || null,
         notes: orderData.notes || null,
       })
       .select()
@@ -260,30 +305,67 @@ export default function PlatformAdminPage() {
 
     if (orderErr) throw orderErr;
 
-    // 2. Auto-extend Tenant Subscription if requested
-    if (autoExtendTenant && orderData.tenant_id && orderData.payment_status === 'paid') {
+    // 2a. Seat Add-On: when Paid, raise tenants.max_employees by +extra_seats
+    if (
+      kind === 'seat_addon' &&
+      orderData.tenant_id &&
+      orderData.payment_status === 'paid' &&
+      Number(orderData.extra_seats || 0) > 0
+    ) {
       const tenant = tenants.find((t) => t.id === orderData.tenant_id);
       if (tenant) {
-        const baseDate =
-          tenant.subscription_expires_at && new Date(tenant.subscription_expires_at) > new Date()
-            ? new Date(tenant.subscription_expires_at)
-            : new Date();
+        const nextMax = computeMaxEmployeesAfterAddon(tenant.max_employees, orderData.extra_seats);
+        await supabase
+          .from('tenants')
+          .update({ max_employees: nextMax })
+          .eq('id', tenant.id);
+      }
+    }
 
-        if (orderData.plan_type === 'monthly') {
-          baseDate.setMonth(baseDate.getMonth() + 1);
-        } else if (orderData.plan_type === 'semi_annual') {
-          baseDate.setMonth(baseDate.getMonth() + 6);
+    // 2b. Main Subscription: auto-extend tenant subscription, tier & seat cap when requested
+    if (
+      kind === 'subscription' &&
+      autoExtendTenant &&
+      orderData.tenant_id &&
+      orderData.payment_status === 'paid'
+    ) {
+      const tenant = tenants.find((t) => t.id === orderData.tenant_id);
+      if (tenant) {
+        let nextExpiryIso: string;
+        if (orderData.expires_at) {
+          nextExpiryIso = new Date(`${orderData.expires_at}T23:59:59Z`).toISOString();
         } else {
-          baseDate.setFullYear(baseDate.getFullYear() + 1);
+          const baseDate =
+            tenant.subscription_expires_at && new Date(tenant.subscription_expires_at) > new Date()
+              ? new Date(tenant.subscription_expires_at)
+              : new Date();
+          if (orderData.plan_type === 'monthly') {
+            baseDate.setMonth(baseDate.getMonth() + 1);
+          } else if (orderData.plan_type === 'semi_annual') {
+            baseDate.setMonth(baseDate.getMonth() + 6);
+          } else {
+            baseDate.setFullYear(baseDate.getFullYear() + 1);
+          }
+          nextExpiryIso = baseDate.toISOString();
+        }
+
+        const tenantUpdate: Record<string, unknown> = {
+          subscription_status: 'active',
+          subscription_plan: orderData.plan_type || 'annual',
+          subscription_expires_at: nextExpiryIso,
+        };
+
+        if (isPlanTier(orderData.plan_tier)) {
+          tenantUpdate.plan_tier = orderData.plan_tier;
+          const cap = seatCap(orderData.plan_tier);
+          if (cap !== null) {
+            tenantUpdate.max_employees = cap + Math.max(0, Number(orderData.extra_seats || 0));
+          }
         }
 
         await supabase
           .from('tenants')
-          .update({
-            subscription_status: 'active',
-            subscription_plan: orderData.plan_type as any,
-            subscription_expires_at: baseDate.toISOString(),
-          })
+          .update(tenantUpdate)
           .eq('id', tenant.id);
       }
     }
@@ -292,24 +374,40 @@ export default function PlatformAdminPage() {
   };
 
   const handleUpdateOrderStatus = async (orderId: string, newStatus: string) => {
+    const existingOrder = orders.find((o) => o.id === orderId);
     const { error } = await supabase
       .from('subscription_orders')
       .update({ payment_status: newStatus })
       .eq('id', orderId);
 
     if (error) throw error;
+
+    // When a pending seat_addon is marked Paid, raise tenants.max_employees by +extra_seats
+    if (
+      existingOrder &&
+      existingOrder.order_kind === 'seat_addon' &&
+      existingOrder.payment_status !== 'paid' &&
+      newStatus === 'paid' &&
+      existingOrder.tenant_id &&
+      Number(existingOrder.extra_seats || 0) > 0
+    ) {
+      const tenant = tenants.find((t) => t.id === existingOrder.tenant_id);
+      if (tenant) {
+        const nextMax = computeMaxEmployeesAfterAddon(
+          tenant.max_employees,
+          existingOrder.extra_seats
+        );
+        await supabase
+          .from('tenants')
+          .update({ max_employees: nextMax })
+          .eq('id', tenant.id);
+      }
+    }
+
     await loadPlatformData();
   };
 
-  const handleGenerateActivation = async (data: {
-    companyName: string;
-    adminName: string;
-    adminEmail: string;
-    plan: 'annual' | 'semi_annual' | 'monthly' | 'custom';
-    amount: number;
-    paymentMethod: string;
-    notes: string;
-  }): Promise<string> => {
+  const handleGenerateActivation = async (data: NewActivationPayload): Promise<string> => {
     const generatedToken = Array.from(crypto.getRandomValues(new Uint8Array(24)))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
@@ -323,6 +421,9 @@ export default function PlatformAdminPage() {
         email: data.adminEmail || null,
         role: 'super_admin',
         plan_type: data.plan,
+        plan_tier: data.planTier,
+        extra_seats: data.extraSeats,
+        extra_seat_unit_price: data.extraSeatUnitPrice,
         amount_paid: data.amount,
         payment_method: data.paymentMethod,
         notes: data.notes || null,
@@ -345,8 +446,12 @@ export default function PlatformAdminPage() {
         order_number: orderNum,
         company_name: data.companyName,
         admin_email: data.adminEmail || null,
+        order_kind: 'subscription',
+        plan_tier: data.planTier,
         plan_type: data.plan,
         billing_cycle: data.plan,
+        extra_seats: data.extraSeats,
+        extra_seat_unit_price: data.extraSeatUnitPrice,
         amount: data.amount,
         payment_method: data.paymentMethod,
         payment_status: data.amount > 0 ? 'paid' : 'pending',
@@ -368,10 +473,11 @@ export default function PlatformAdminPage() {
       'Super Admin': t.super_admin?.full_name || 'N/A',
       'Mobile': t.super_admin?.mobile || 'N/A',
       'Email': t.contact_email || 'N/A',
+      'Plan Tier': t.plan_tier || 'legacy',
       'Plan': t.subscription_plan || 'annual',
       'Status': t.subscription_status || 'active',
       'Active Seats': t.user_count || 0,
-      'Max Seats': t.max_employees || 50,
+      'Max Seats': t.max_employees ?? 'Unlimited',
       'Expires At': t.subscription_expires_at ? new Date(t.subscription_expires_at).toLocaleDateString() : 'N/A',
     }));
     exportToCSV(exportData, `humai-master-export-${new Date().toISOString().split('T')[0]}`);
@@ -433,10 +539,7 @@ export default function PlatformAdminPage() {
         onRefresh={loadPlatformData}
         loading={loading}
         onOpenActivationModal={() => setIsActivationModalOpen(true)}
-        onOpenOrderModal={() => {
-          setPreselectedTenantForOrder(null);
-          setIsOrderModalOpen(true);
-        }}
+        onOpenOrderModal={() => openOrderModal(null, 'subscription', null)}
         onExportAll={handleExportAll}
         totalTenants={tenants.length}
         totalOrders={orders.length}
@@ -452,10 +555,7 @@ export default function PlatformAdminPage() {
             invitations={invitations}
             marketingExpenses={marketingExpenses}
             onNavigateTab={setActiveTab}
-            onOpenOrderModal={() => {
-              setPreselectedTenantForOrder(null);
-              setIsOrderModalOpen(true);
-            }}
+            onOpenOrderModal={() => openOrderModal(null, 'subscription', null)}
             onOpenActivationModal={() => setIsActivationModalOpen(true)}
             onOpenAdSpendModal={() => setIsAdSpendModalOpen(true)}
             onSelectClient={(tenant) => setSelectedClientForModal(tenant)}
@@ -466,11 +566,9 @@ export default function PlatformAdminPage() {
         {activeTab === 'clients' && (
           <ClientsTab
             tenants={tenants}
+            orders={orders}
             onSelectClient={(tenant) => setSelectedClientForModal(tenant)}
-            onOpenOrderModalForClient={(tenant) => {
-              setPreselectedTenantForOrder(tenant);
-              setIsOrderModalOpen(true);
-            }}
+            onOpenOrderModalForClient={(tenant) => openOrderModal(tenant, 'subscription', null)}
             onOpenActivationModal={() => setIsActivationModalOpen(true)}
           />
         )}
@@ -479,10 +577,7 @@ export default function PlatformAdminPage() {
           <OrdersTab
             orders={orders}
             tenants={tenants}
-            onOpenOrderModal={() => {
-              setPreselectedTenantForOrder(null);
-              setIsOrderModalOpen(true);
-            }}
+            onOpenOrderModal={() => openOrderModal(null, 'subscription', null)}
             onSelectOrder={(order) => setSelectedOrderForInvoice(order)}
             onUpdateOrderStatus={handleUpdateOrderStatus}
           />
@@ -493,10 +588,7 @@ export default function PlatformAdminPage() {
             orders={orders}
             tenants={tenants}
             marketingExpenses={marketingExpenses}
-            onOpenOrderModal={() => {
-              setPreselectedTenantForOrder(null);
-              setIsOrderModalOpen(true);
-            }}
+            onOpenOrderModal={() => openOrderModal(null, 'subscription', null)}
             onOpenAdSpendModal={() => setIsAdSpendModalOpen(true)}
             onDeleteExpense={handleDeleteExpense}
           />
@@ -505,11 +597,12 @@ export default function PlatformAdminPage() {
         {activeTab === 'pipeline' && (
           <RenewalPipelineTab
             tenants={tenants}
+            orders={orders}
             onSelectClient={(tenant) => setSelectedClientForModal(tenant)}
-            onOpenOrderModalForClient={(tenant) => {
-              setPreselectedTenantForOrder(tenant);
-              setIsOrderModalOpen(true);
-            }}
+            onOpenOrderModalForClient={(tenant) => openOrderModal(tenant, 'subscription', null)}
+            onOpenSeatAddonModalForClient={(tenant, parentOrderId) =>
+              openOrderModal(tenant, 'seat_addon', parentOrderId ?? null)
+            }
           />
         )}
 
@@ -527,23 +620,29 @@ export default function PlatformAdminPage() {
       {selectedClientForModal && (
         <ClientDetailsModal
           tenant={selectedClientForModal}
+          orders={orders}
           onClose={() => setSelectedClientForModal(null)}
           onSaveTenant={handleSaveTenant}
-          onOpenOrderModal={(tenant) => {
-            setPreselectedTenantForOrder(tenant);
-            setIsOrderModalOpen(true);
-          }}
+          onOpenOrderModal={(tenant) => openOrderModal(tenant, 'subscription', null)}
+          onOpenSeatAddonModal={(tenant, parentOrderId) =>
+            openOrderModal(tenant, 'seat_addon', parentOrderId ?? null)
+          }
         />
       )}
 
-      {/* 2. New Order / Renewal Modal */}
+      {/* 2. New Order / Renewal / Seat Add-On Modal */}
       {isOrderModalOpen && (
         <NewOrderModal
           tenants={tenants}
+          orders={orders}
           preselectedTenant={preselectedTenantForOrder}
+          initialOrderKind={orderModalInitialKind}
+          preselectedParentOrderId={orderModalParentOrderId}
           onClose={() => {
             setIsOrderModalOpen(false);
             setPreselectedTenantForOrder(null);
+            setOrderModalInitialKind('subscription');
+            setOrderModalParentOrderId(null);
           }}
           onCreateOrder={handleCreateOrder}
         />

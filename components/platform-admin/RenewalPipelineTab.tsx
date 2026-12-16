@@ -14,20 +14,34 @@ import {
   Receipt,
   Sparkles,
 } from 'lucide-react';
-import { TenantRecord } from '@/lib/types/database';
+import { TenantRecord, SubscriptionOrderRecord } from '@/lib/types/database';
+import {
+  getBillingCycleLabel,
+  getExpiredSeatAddons,
+  getPlanTierLabel,
+  isSeatAddonExpired,
+} from '@/lib/plans';
+import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface RenewalPipelineTabProps {
   tenants: TenantRecord[];
+  orders?: SubscriptionOrderRecord[];
   onSelectClient: (tenant: TenantRecord) => void;
   onOpenOrderModalForClient: (tenant: TenantRecord) => void;
+  onOpenSeatAddonModalForClient?: (tenant: TenantRecord, parentOrderId?: string | null) => void;
 }
 
 export default function RenewalPipelineTab({
   tenants,
+  orders = [],
   onSelectClient,
   onOpenOrderModalForClient,
+  onOpenSeatAddonModalForClient,
 }: RenewalPipelineTabProps) {
+  const { isRtl } = useLanguage();
   const [urgencyFilter, setUrgencyFilter] = useState<'all' | 'critical' | 'urgent' | 'upcoming' | 'expired'>('all');
+
+  const expiredSeatAddons = getExpiredSeatAddons(orders);
 
   const now = new Date();
   const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -70,11 +84,12 @@ export default function RenewalPipelineTab({
     return true;
   });
 
-  // Seat Capacity Upsell Candidates (>= 80% used)
+  // Seat Capacity Upsell Candidates (>= 80% used; never invent a 50-seat fallback)
   const upsellCandidates = tenants
+    .filter((t) => typeof t.max_employees === 'number' && t.max_employees > 0)
     .map((t) => {
       const used = t.user_count || 0;
-      const max = t.max_employees || 50;
+      const max = t.max_employees as number;
       const ratio = Math.round((used / max) * 100);
       return { ...t, used, max, ratio };
     })
@@ -151,6 +166,89 @@ export default function RenewalPipelineTab({
         </div>
       </div>
 
+      {/* 0. Expired Extra Seats Add-Ons Alert Section (manual decision — max_employees NOT lowered automatically) */}
+      {expiredSeatAddons.length > 0 && (
+        <div
+          dir={isRtl ? 'rtl' : 'ltr'}
+          className="cleariq-card p-6 border-2 border-amber-500/40 bg-amber-500/5 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>
+                  {isRtl
+                    ? `تنبيه: إضافات مقاعد منتهية الصلاحية (${expiredSeatAddons.length})`
+                    : `Extra Seats Add-On Expired (${expiredSeatAddons.length})`}
+                </span>
+              </h3>
+              <p className="text-xs text-amber-700/90 dark:text-amber-400/90 mt-0.5">
+                {isRtl
+                  ? 'لم يتم خفض الحد الأقصى للمقاعد تلقائياً. قرر يدوياً تجديد الإضافة أو تعديل الحد الأقصى للمقاعد.'
+                  : 'Max allowed seats were NOT lowered automatically. Decide manually whether to renew the add-on or reduce max seats.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {expiredSeatAddons.map((addon) => {
+              const linkedTenant = tenants.find(
+                (t) =>
+                  t.id === addon.tenant_id ||
+                  (!addon.tenant_id &&
+                    t.name.toLowerCase().trim() === addon.company_name.toLowerCase().trim())
+              );
+              return (
+                <div
+                  key={addon.id}
+                  className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="text-xs space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-extrabold text-slate-950 dark:text-white text-sm">
+                        {addon.company_name}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px]">
+                        +{addon.extra_seats ?? 0} {isRtl ? 'مقاعد إضافية' : 'extra seats'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      {addon.order_number} • {isRtl ? 'انتهت في' : 'Ended'}:{' '}
+                      {addon.expires_at?.slice(0, 10)}
+                      {linkedTenant &&
+                        ` • ${isRtl ? 'الاستخدام:' : 'Usage:'} ${linkedTenant.user_count ?? 0}/${linkedTenant.max_employees ?? '∞'}`}
+                    </p>
+                  </div>
+
+                  {linkedTenant && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectClient(linkedTenant)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+                      >
+                        {isRtl ? 'مراجعة المقاعد' : 'Manage Seats'}
+                      </button>
+                      {onOpenSeatAddonModalForClient && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenSeatAddonModalForClient(linkedTenant, addon.parent_order_id ?? null)
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {isRtl ? 'تجديد الإضافة' : 'Renew Add-On'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* 1. Renewal Outreach Table */}
       <div className="cleariq-card p-6 cleariq-card-hover space-y-4">
         <h3 className="text-sm font-extrabold text-slate-950 dark:text-white flex items-center gap-2">
@@ -179,13 +277,46 @@ export default function RenewalPipelineTab({
                   </td>
                 </tr>
               ) : (
-                filteredPipeline.map((tenant) => (
+                filteredPipeline.map((tenant) => {
+                  const tenantAddons = orders.filter(
+                    (o) =>
+                      o.order_kind === 'seat_addon' &&
+                      (o.tenant_id === tenant.id ||
+                        (!o.tenant_id &&
+                          o.company_name?.toLowerCase().trim() === tenant.name.toLowerCase().trim()))
+                  );
+                  return (
                   <tr
                     key={tenant.id}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
                   >
                     <td className="py-3.5 px-4 font-bold text-slate-950 dark:text-white text-sm">
-                      {tenant.name}
+                      <span className="block">{tenant.name}</span>
+                      {tenantAddons.length > 0 && (
+                        <div className="mt-1 space-y-1">
+                          {tenantAddons.map((addon) => {
+                            const expired = isSeatAddonExpired(addon);
+                            return (
+                              <span
+                                key={addon.id}
+                                className={`inline-flex items-center gap-1 me-1 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
+                                  expired
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'bg-purple-500/10 text-purple-700 dark:text-purple-300'
+                                }`}
+                              >
+                                +{addon.extra_seats ?? 0} {isRtl ? 'مقاعد' : 'seats'} (
+                                {expired
+                                  ? isRtl
+                                    ? 'منتهية'
+                                    : 'expired'
+                                  : addon.expires_at?.slice(0, 10) || 'active'}
+                                )
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -204,11 +335,13 @@ export default function RenewalPipelineTab({
                     </td>
 
                     <td className="py-3.5 px-4">
-                      <span className="font-extrabold uppercase text-[11px] text-slate-900 dark:text-slate-100 block">
-                        {tenant.subscription_plan || 'Annual'}
+                      <span className="font-extrabold text-[11px] text-slate-900 dark:text-slate-100 block">
+                        {getPlanTierLabel(tenant.plan_tier, isRtl)} •{' '}
+                        {getBillingCycleLabel(tenant.subscription_plan, isRtl)}
                       </span>
-                      <span className="text-[10px] text-slate-500">
-                        {tenant.user_count || 0} active employees
+                      <span className="text-[10px] text-slate-500 tabular-nums">
+                        {tenant.user_count || 0} / {tenant.max_employees ?? '∞'}{' '}
+                        {isRtl ? 'موظف' : 'employees'}
                       </span>
                     </td>
 
@@ -264,7 +397,8 @@ export default function RenewalPipelineTab({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
