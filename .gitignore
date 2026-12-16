@@ -39,6 +39,7 @@ Landing page/
 scripts/test*
 !scripts/test-safe-fetch.mjs
 !scripts/test-payroll-leaves.mjs
+!scripts/test-plans.mjs
 scripts/debug*
 scripts/inspect*
 scripts/capture*

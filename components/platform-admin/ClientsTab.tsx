@@ -18,11 +18,14 @@ import {
   Receipt,
   Share2,
 } from 'lucide-react';
-import { TenantRecord } from '@/lib/types/database';
+import { TenantRecord, SubscriptionOrderRecord } from '@/lib/types/database';
 import { exportToCSV } from '@/lib/utils/csvExport';
+import { getBillingCycleLabel, getExpiredSeatAddons, getPlanTierLabel } from '@/lib/plans';
+import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface ClientsTabProps {
   tenants: TenantRecord[];
+  orders?: SubscriptionOrderRecord[];
   onSelectClient: (tenant: TenantRecord) => void;
   onOpenOrderModalForClient: (tenant: TenantRecord) => void;
   onOpenActivationModal: () => void;
@@ -30,13 +33,16 @@ interface ClientsTabProps {
 
 export default function ClientsTab({
   tenants,
+  orders = [],
   onSelectClient,
   onOpenOrderModalForClient,
   onOpenActivationModal,
 }: ClientsTabProps) {
+  const { isRtl } = useLanguage();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'expiring' | 'expired' | 'suspended'>('all');
   const [planFilter, setPlanFilter] = useState<string>('all');
+  const expiredAddons = getExpiredSeatAddons(orders);
 
   const now = new Date();
   const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -82,10 +88,11 @@ export default function ClientsTab({
         'Super Admin': t.super_admin?.full_name || 'N/A',
         'Mobile': t.super_admin?.mobile || 'N/A',
         'Email': t.contact_email || 'N/A',
+        'Plan Tier': t.plan_tier || 'legacy',
         'Plan': t.subscription_plan || 'annual',
         'Status': t.subscription_status || 'active',
         'Active Seats': t.user_count || 0,
-        'Seat Limit': t.max_employees || 50,
+        'Seat Limit': t.max_employees ?? 'Unlimited',
         'Expires At': expDate,
         'Created At': t.created_at ? new Date(t.created_at).toISOString().split('T')[0] : '',
       };
@@ -146,7 +153,9 @@ export default function ClientsTab({
           {/* Status Filter */}
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as 'all' | 'active' | 'expiring' | 'expired' | 'suspended')
+            }
             className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
             <option value="all">All Statuses ({tenants.length})</option>
@@ -196,8 +205,13 @@ export default function ClientsTab({
               ) : (
                 filteredTenants.map((t) => {
                   const usedSeats = t.user_count || 0;
-                  const maxSeats = t.max_employees || 50;
-                  const ratio = Math.round((usedSeats / maxSeats) * 100);
+                  const maxSeats = typeof t.max_employees === 'number' && t.max_employees > 0 ? t.max_employees : null;
+                  const ratio = maxSeats ? Math.round((usedSeats / maxSeats) * 100) : 0;
+                  const tenantExpiredAddons = expiredAddons.filter(
+                    (a) =>
+                      a.tenant_id === t.id ||
+                      (!a.tenant_id && a.company_name?.toLowerCase().trim() === t.name.toLowerCase().trim())
+                  );
 
                   const expDate = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
                   const isExpired = expDate ? expDate <= now : false;
@@ -267,28 +281,37 @@ export default function ClientsTab({
                       <td className="py-3.5 px-4">
                         <div className="space-y-1.5 w-36">
                           <div className="flex justify-between items-center text-[11px]">
-                            <span className="font-bold text-slate-800 dark:text-slate-200">
-                              {usedSeats} / {maxSeats}
+                            <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                              {usedSeats} / {maxSeats ?? '∞'}
                             </span>
-                            <span
-                              className={`font-black ${
-                                ratio >= 90 ? 'text-rose-600' : ratio >= 75 ? 'text-amber-600' : 'text-emerald-600'
-                              }`}
-                            >
-                              {ratio}%
-                            </span>
+                            {maxSeats !== null && (
+                              <span
+                                className={`font-black tabular-nums ${
+                                  ratio >= 90 ? 'text-rose-600' : ratio >= 75 ? 'text-amber-600' : 'text-emerald-600'
+                                }`}
+                              >
+                                {ratio}%
+                              </span>
+                            )}
                           </div>
-                          <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                ratio >= 90 ? 'bg-rose-500' : ratio >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
-                              }`}
-                              style={{ width: `${Math.min(ratio, 100)}%` }}
-                            />
-                          </div>
-                          {ratio >= 85 && (
+                          {maxSeats !== null && (
+                            <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  ratio >= 90 ? 'bg-rose-500' : ratio >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${Math.min(ratio, 100)}%` }}
+                              />
+                            </div>
+                          )}
+                          {maxSeats !== null && ratio >= 85 && (
                             <span className="text-[10px] text-amber-600 font-bold block">
-                              Upsell Capacity!
+                              {isRtl ? 'قرب الحد الأقصى!' : 'Upsell Capacity!'}
+                            </span>
+                          )}
+                          {tenantExpiredAddons.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                              {isRtl ? 'إضافة مقاعد منتهية' : 'Add-on expired'}
                             </span>
                           )}
                         </div>
@@ -296,11 +319,12 @@ export default function ClientsTab({
 
                       {/* Subscription Plan */}
                       <td className="py-3.5 px-4">
-                        <span className="font-extrabold text-slate-900 dark:text-slate-100 uppercase text-[11px] block">
-                          {t.subscription_plan || 'Annual'}
+                        <span className="font-extrabold text-slate-900 dark:text-slate-100 text-[11px] block">
+                          {getPlanTierLabel(t.plan_tier, isRtl)}
                         </span>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                          Since {t.created_at ? new Date(t.created_at).toLocaleDateString() : 'N/A'}
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                          {getBillingCycleLabel(t.subscription_plan, isRtl)} •{' '}
+                          {t.created_at ? new Date(t.created_at).toLocaleDateString() : 'N/A'}
                         </span>
                       </td>
 

@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { SubscriptionOrderRecord, TenantRecord } from '@/lib/types/database';
 import { exportToCSV } from '@/lib/utils/csvExport';
+import { getBillingCycleLabel, getPlanTierLabel, isSeatAddonExpired } from '@/lib/plans';
+import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface OrdersTabProps {
   orders: SubscriptionOrderRecord[];
@@ -34,11 +36,13 @@ export default function OrdersTab({
   onSelectOrder,
   onUpdateOrderStatus,
 }: OrdersTabProps) {
+  const { isRtl } = useLanguage();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [methodFilter, setMethodFilter] = useState<string>('all');
   const [planFilter, setPlanFilter] = useState<string>('all');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Filtered Orders
   const filteredOrders = orders.filter((o) => {
@@ -83,9 +87,18 @@ export default function OrdersTab({
   };
 
   const handleQuickMarkPaid = async (order: SubscriptionOrderRecord) => {
+    setStatusError(null);
     try {
       setUpdatingId(order.id);
       await onUpdateOrderStatus(order.id, 'paid');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      setStatusError(
+        msg ||
+          (isRtl
+            ? 'تعذر تحديث حالة الدفع للطلب. يرجى المحاولة مرة أخرى.'
+            : 'Failed to update order payment status. Please try again.')
+      );
     } finally {
       setUpdatingId(null);
     }
@@ -156,8 +169,17 @@ export default function OrdersTab({
         </div>
       </div>
 
-      {/* Main Orders Directory & Filter Bar */}
+        {/* Main Orders Directory & Filter Bar */}
       <div className="cleariq-card p-6 cleariq-card-hover space-y-6">
+        {statusError && (
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2 font-bold"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{statusError}</span>
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-extrabold text-slate-950 dark:text-white flex items-center gap-2">
@@ -291,12 +313,36 @@ export default function OrdersTab({
 
                     {/* Plan */}
                     <td className="py-3.5 px-4">
-                      <span className="font-extrabold text-slate-900 dark:text-slate-100 uppercase text-[11px] block">
-                        {order.plan_type}
-                      </span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
-                        {order.billing_cycle || order.plan_type}
-                      </span>
+                      {order.order_kind === 'seat_addon' ? (
+                        <div className="space-y-0.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-700 dark:text-purple-300 text-[10px] font-extrabold">
+                            +{order.extra_seats ?? 0} {isRtl ? 'مقاعد إضافية' : 'Extra Seats Add-On'}
+                          </span>
+                          {order.expires_at && (
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+                              {order.starts_at?.slice(0, 10) || '—'} → {order.expires_at.slice(0, 10)}
+                            </span>
+                          )}
+                          {isSeatAddonExpired(order) && (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                              {isRtl ? 'إضافة منتهية' : 'Add-on expired'}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <span className="font-extrabold text-slate-900 dark:text-slate-100 text-[11px] block">
+                            {order.plan_tier
+                              ? getPlanTierLabel(order.plan_tier, isRtl)
+                              : order.plan_type.toUpperCase()}
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                            {getBillingCycleLabel(order.billing_cycle || order.plan_type, isRtl)}
+                            {Number(order.extra_seats || 0) > 0 &&
+                              ` • +${order.extra_seats} ${isRtl ? 'مقاعد' : 'extra seats'}`}
+                          </span>
+                        </>
+                      )}
                     </td>
 
                     {/* Amount */}

@@ -76,12 +76,14 @@ function isValidCoordinatePair(lat: number, lng: number): boolean {
 }
 
 /**
- * Extracts latitude/longitude from a Google Maps URL, HTML snippet, or raw "lat, lng" pair.
+ * Extracts coordinates strictly from `@lat,lng` or `!3d<lat>!4d<lng>` patterns
+ * (used on final redirected URLs and `og:url` metadata so server-geolocated HTML
+ * fallback coordinates are never returned).
  */
-export function extractCoordinates(str: string): { lat: number; lng: number } | null {
+export function extractUrlOnlyCoordinates(str: string): { lat: number; lng: number } | null {
   if (!str) return null;
 
-  // 1. Check !3d...4d... (Google Maps embedded coordinate format)
+  // 1. Check !3d...4d... (Google Maps embedded pin coordinate format)
   const embedMatch = str.match(/!3d([-+]?\d{1,3}\.\d+)!4d([-+]?\d{1,3}\.\d+)/);
   if (embedMatch) {
     const lat = parseFloat(embedMatch[1]);
@@ -89,13 +91,25 @@ export function extractCoordinates(str: string): { lat: number; lng: number } | 
     if (isValidCoordinatePair(lat, lng)) return { lat, lng };
   }
 
-  // 2. Check @lat,lng
+  // 2. Check @lat,lng (Google Maps viewport/pin URL format)
   const atMatch = str.match(/@([-+]?\d{1,3}\.\d+),([-+]?\d{1,3}\.\d+)/);
   if (atMatch) {
     const lat = parseFloat(atMatch[1]);
     const lng = parseFloat(atMatch[2]);
     if (isValidCoordinatePair(lat, lng)) return { lat, lng };
   }
+
+  return null;
+}
+
+/**
+ * Extracts latitude/longitude from a Google Maps URL or raw "lat, lng" pair.
+ */
+export function extractCoordinates(str: string): { lat: number; lng: number } | null {
+  if (!str) return null;
+
+  const strictCoords = extractUrlOnlyCoordinates(str);
+  if (strictCoords) return strictCoords;
 
   // 3. Check ?q=lat,lng or ?ll=lat,lng or ?center=lat,lng or destination=lat,lng
   const queryMatch = str.match(
@@ -420,35 +434,51 @@ async function readBoundedHtml(response: Response, maxBytes: number): Promise<st
   return text;
 }
 
-function extractCoordinatesFromHtml(
-  htmlText: string,
-  fallbackUrl: string
-): ResolvedCoordinatesResult | null {
+/**
+ * Extracts coordinates from a validated Google Maps redirect/final URL:
+ * accepts `!3d..!4d..`, `@lat,lng`, and explicit dropped-pin query params `q=lat,lng` / `ll=lat,lng`.
+ * NEVER called on page HTML.
+ */
+function extractFinalUrlCoordinates(url: URL): { lat: number; lng: number } | null {
+  const urlStr = url.toString();
+  const pathCoords = extractUrlOnlyCoordinates(urlStr);
+  if (pathCoords) return pathCoords;
+
+  for (const paramKey of ['q', 'll']) {
+    const rawVal = url.searchParams.get(paramKey);
+    if (!rawVal) continue;
+    const match = rawVal
+      .trim()
+      .match(/^(?:loc:)?([-+]?\d{1,3}\.\d+)\s*,\s*([-+]?\d{1,3}\.\d+)$/i);
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (isValidCoordinatePair(lat, lng)) {
+        return { lat, lng };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Extracts coordinates strictly from `<meta property="og:url" ...>` using `@lat,lng`
+ * or `!3d..!4d..`. Whole-page HTML scanning is intentionally forbidden because Google
+ * Maps embeds the server IP's default viewport (e.g. Virginia, USA on Vercel) in page scripts.
+ */
+function extractCoordinatesFromOgUrl(htmlText: string): ResolvedCoordinatesResult | null {
   if (!htmlText) return null;
 
-  const ogMatch = htmlText.match(
-    /<meta[^>]*property=["']og:url["'][^>]*content=["']([^"']+)["']/i
-  );
+  const ogMatch =
+    htmlText.match(/<meta[^>]*property=["']og:url["'][^>]*content=["']([^"']+)["']/i) ||
+    htmlText.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:url["']/i);
+
   if (ogMatch?.[1]) {
-    const ogCoords = extractCoordinates(ogMatch[1]);
+    const ogCoords = extractUrlOnlyCoordinates(ogMatch[1]);
     if (ogCoords) {
       return { lat: ogCoords.lat, lng: ogCoords.lng, resolvedUrl: ogMatch[1] };
     }
-  }
-
-  const refreshMatch = htmlText.match(
-    /<meta[^>]*http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"']+)["']/i
-  );
-  if (refreshMatch?.[1]) {
-    const refreshCoords = extractCoordinates(refreshMatch[1]);
-    if (refreshCoords) {
-      return { lat: refreshCoords.lat, lng: refreshCoords.lng, resolvedUrl: refreshMatch[1] };
-    }
-  }
-
-  const htmlCoords = extractCoordinates(htmlText);
-  if (htmlCoords) {
-    return { lat: htmlCoords.lat, lng: htmlCoords.lng, resolvedUrl: fallbackUrl };
   }
 
   return null;
@@ -566,8 +596,8 @@ export async function resolveMapsCoordinates(
       // Re-validate every redirect hop against scheme, port, IP-literal, and host allowlist rules
       currentUrl = validateMapsUrl(resolvedNext.toString());
 
-      // If the validated redirect URL already embeds coordinates, return immediately without another hop
-      const hopCoords = extractCoordinates(currentUrl.toString());
+      // If the validated redirect URL embeds @lat,lng, !3d..!4d.., or explicit ?q=/?ll= coords, return immediately
+      const hopCoords = extractFinalUrlCoordinates(currentUrl);
       if (hopCoords) {
         return {
           lat: hopCoords.lat,
@@ -580,7 +610,7 @@ export async function resolveMapsCoordinates(
     }
 
     const finalUrlStr = currentUrl.toString();
-    const urlCoords = extractCoordinates(finalUrlStr);
+    const urlCoords = extractFinalUrlCoordinates(currentUrl);
     if (urlCoords) {
       await response.body?.cancel().catch(() => undefined);
       return {
@@ -591,14 +621,14 @@ export async function resolveMapsCoordinates(
     }
 
     const htmlText = await readBoundedHtml(response, maxBytes);
-    const htmlResolved = extractCoordinatesFromHtml(htmlText, finalUrlStr);
-    if (htmlResolved) {
-      return htmlResolved;
+    const ogResolved = extractCoordinatesFromOgUrl(htmlText);
+    if (ogResolved) {
+      return ogResolved;
     }
 
     throw new SafeFetchError(
       'COORDS_NOT_FOUND',
-      'Could not detect latitude and longitude from the provided Google Maps link',
+      'Please paste a Google Maps link that contains coordinates (@lat,lng) / يرجى لصق رابط خرائط جوجل يحتوي على إحداثيات الموقع',
       422
     );
   }
