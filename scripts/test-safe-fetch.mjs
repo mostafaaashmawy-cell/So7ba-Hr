@@ -219,6 +219,48 @@ await runCase('valid short link with !3d..!4d.. in og:url resolves cleanly', asy
   assert.equal(res.lng, 31.2357);
 });
 
+await runCase('short link redirecting to dropped-pin ?q=lat,lng URL resolves cleanly', async () => {
+  const res = await resolveMapsCoordinates('https://maps.app.goo.gl/droppedPinQ', {
+    lookupFn: async () => [{ address: '142.250.185.78', family: 4 }],
+    fetchFn: async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://maps.google.com/?q=30.0444,31.2357&entry=gps' },
+      }),
+  });
+  assert.equal(res.lat, 30.0444);
+  assert.equal(res.lng, 31.2357);
+});
+
+await runCase('short link redirecting to ?ll=lat,lng URL resolves cleanly', async () => {
+  const res = await resolveMapsCoordinates('https://maps.app.goo.gl/droppedPinLL', {
+    lookupFn: async () => [{ address: '142.250.185.78', family: 4 }],
+    fetchFn: async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://www.google.com/maps?ll=30.0561,31.3301' },
+      }),
+  });
+  assert.equal(res.lat, 30.0561);
+  assert.equal(res.lng, 31.3301);
+});
+
+await runCase('short link with ?q=lat,lng only in HTML body (not final URL) still rejects', async () => {
+  const html = `<!doctype html><html><head><meta property="og:url" content="https://www.google.com/maps/place/Cairo"></head><body><a href="https://maps.google.com/?q=39.0437,-77.4875">Server IP</a></body></html>`;
+  await assert.rejects(
+    () =>
+      resolveMapsCoordinates('https://maps.app.goo.gl/htmlOnlyQParam', {
+        lookupFn: async () => [{ address: '142.250.185.78', family: 4 }],
+        fetchFn: async () =>
+          new Response(html, {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+      }),
+    (err) => err instanceof SafeFetchError && err.code === 'COORDS_NOT_FOUND'
+  );
+});
+
 await runCase('direct "lat, lng" string resolves without fetch', async () => {
   const coords = extractCoordinates('30.0444, 31.2357');
   assert.deepEqual(coords, { lat: 30.0444, lng: 31.2357 });

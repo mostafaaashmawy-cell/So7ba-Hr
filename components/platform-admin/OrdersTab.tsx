@@ -42,6 +42,7 @@ export default function OrdersTab({
   const [methodFilter, setMethodFilter] = useState<string>('all');
   const [planFilter, setPlanFilter] = useState<string>('all');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Filtered Orders
   const filteredOrders = orders.filter((o) => {
@@ -86,9 +87,18 @@ export default function OrdersTab({
   };
 
   const handleQuickMarkPaid = async (order: SubscriptionOrderRecord) => {
+    setStatusError(null);
     try {
       setUpdatingId(order.id);
       await onUpdateOrderStatus(order.id, 'paid');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      setStatusError(
+        msg ||
+          (isRtl
+            ? 'تعذر تحديث حالة الدفع للطلب. يرجى المحاولة مرة أخرى.'
+            : 'Failed to update order payment status. Please try again.')
+      );
     } finally {
       setUpdatingId(null);
     }
@@ -159,8 +169,17 @@ export default function OrdersTab({
         </div>
       </div>
 
-      {/* Main Orders Directory & Filter Bar */}
+        {/* Main Orders Directory & Filter Bar */}
       <div className="cleariq-card p-6 cleariq-card-hover space-y-6">
+        {statusError && (
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2 font-bold"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{statusError}</span>
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-extrabold text-slate-950 dark:text-white flex items-center gap-2">

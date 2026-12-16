@@ -264,15 +264,224 @@ export function calculateSeatAddonTotal(
 
 /**
  * Computes a tenant's new max_employees when a paid seat add-on order is applied.
- * Note: When a seat add-on expires, max_employees is NEVER lowered automatically.
+ * - Preserves `null` (unlimited) — never turns an unlimited tenant into a finite cap.
+ * - When a seat add-on expires, max_employees is NEVER lowered automatically.
  */
 export function computeMaxEmployeesAfterAddon(
   currentMaxEmployees: number | null | undefined,
   addonSeats: number | null | undefined
-): number {
+): number | null {
+  if (currentMaxEmployees === null || currentMaxEmployees === undefined) {
+    return null;
+  }
   const current = Math.max(0, Math.floor(Number(currentMaxEmployees) || 0));
   const delta = Math.max(0, Math.floor(Number(addonSeats) || 0));
   return current + delta;
+}
+
+/**
+ * Returns the total extra seats from paid, non-expired `seat_addon` orders for a tenant.
+ * Used when renewing or changing a tenant's tier so paid add-on seats are never dropped.
+ */
+export function getActiveSeatAddonSeats(
+  tenantId: string | null | undefined,
+  tenantName: string | null | undefined,
+  orders: OrderLikeForMrr[],
+  now: Date = new Date()
+): number {
+  const normalizedName = tenantName?.toLowerCase().trim() || '';
+  return orders
+    .filter((o) => {
+      if (o.order_kind !== 'seat_addon') return false;
+      if (o.payment_status !== 'paid') return false;
+      if (isSeatAddonExpired(o, now)) return false;
+      if (tenantId && o.tenant_id) return o.tenant_id === tenantId;
+      if (!o.tenant_id && normalizedName) {
+        return (o.company_name?.toLowerCase().trim() || '') === normalizedName;
+      }
+      return false;
+    })
+    .reduce((sum, o) => sum + Math.max(0, Math.floor(Number(o.extra_seats) || 0)), 0);
+}
+
+/**
+ * Computes the effective max_employees when renewing a subscription or changing tier,
+ * preserving active paid seat add-ons and never dropping legacy tenant quotas.
+ */
+export function computeEffectiveMaxEmployeesForRenewal(params: {
+  tier: PlanTier | null | undefined;
+  orderExtraSeats?: number | null;
+  activeAddonSeats?: number | null;
+  currentMaxEmployees?: number | null;
+}): number | null {
+  const { tier, orderExtraSeats, activeAddonSeats, currentMaxEmployees } = params;
+  if (!tier || !isPlanTier(tier)) {
+    return currentMaxEmployees ?? null;
+  }
+  const cap = seatCap(tier);
+  if (cap === null) {
+    // Business tier has a custom/manual quota
+    return currentMaxEmployees ?? null;
+  }
+  const mainExtra = Math.max(0, Math.floor(Number(orderExtraSeats) || 0));
+  const addonSeats = Math.max(0, Math.floor(Number(activeAddonSeats) || 0));
+  return cap + mainExtra + addonSeats;
+}
+
+/**
+ * Computes the initial manual "extra seats above tier" when opening ClientDetailsModal,
+ * accounting for active paid add-on seats so opening/saving or changing tier never drops seats.
+ */
+export function computeInitialClientExtraSeats(
+  currentMaxEmployees: number | null | undefined,
+  planTier: PlanTier | null | undefined,
+  activeAddonSeats: number = 0
+): number {
+  if (currentMaxEmployees === null || currentMaxEmployees === undefined) return 0;
+  if (!planTier || !isPlanTier(planTier)) return 0;
+  const cap = seatCap(planTier);
+  if (cap === null) return 0;
+  const addons = Math.max(0, Math.floor(Number(activeAddonSeats) || 0));
+  return Math.max(0, Math.floor(Number(currentMaxEmployees) || 0) - cap - addons);
+}
+
+/**
+ * Returns the UTC ISO timestamp for end-of-day (23:59:59) on a YYYY-MM-DD date in Africa/Cairo
+ * (handles Egypt standard UTC+2 and DST UTC+3 automatically via Intl).
+ */
+export function cairoEndOfDayIso(dateStr: string): string {
+  const parts = parseDateOnlyParts(dateStr.slice(0, 10));
+  if (!parts) {
+    const parsed = new Date(dateStr);
+    return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+  }
+  const probe = new Date(Date.UTC(parts.year, parts.month - 1, parts.day, 12, 0, 0));
+  const tzParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Cairo',
+    timeZoneName: 'shortOffset',
+  }).formatToParts(probe);
+  const offsetToken = tzParts.find((p) => p.type === 'timeZoneName')?.value || 'GMT+2';
+  const offsetMatch = offsetToken.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/i);
+  let offsetMinutes = 120; // default UTC+2
+  if (offsetMatch) {
+    const sign = offsetMatch[1] === '-' ? -1 : 1;
+    const hrs = Number(offsetMatch[2]) || 0;
+    const mins = Number(offsetMatch[3]) || 0;
+    offsetMinutes = sign * (hrs * 60 + mins);
+  }
+  const utcMs =
+    Date.UTC(parts.year, parts.month - 1, parts.day, 23, 59, 59, 0) - offsetMinutes * 60 * 1000;
+  return new Date(utcMs).toISOString();
+}
+
+export interface InvitationLikeForApply {
+  id: string;
+  company_name: string;
+  is_used: boolean;
+  used_by?: string | null;
+  used_at?: string | null;
+  plan_type?: string | null;
+  plan_tier?: PlanTier | string | null;
+  extra_seats?: number | null;
+  extra_seat_unit_price?: number | null;
+  amount_paid?: number | null;
+}
+
+export interface TenantLikeForApply {
+  id: string;
+  name: string;
+  plan_tier?: PlanTier | null;
+  max_employees?: number | null;
+  subscription_plan?: string | null;
+  super_admin?: { id?: string | null } | null;
+}
+
+export interface OrderLikeForApply extends OrderLikeForMrr {
+  id: string;
+  order_number?: string;
+  invitation_id?: string | null;
+}
+
+export interface PendingPlanApplication<
+  TTenant extends TenantLikeForApply = TenantLikeForApply,
+  TInv extends InvitationLikeForApply = InvitationLikeForApply,
+  TOrder extends OrderLikeForApply = OrderLikeForApply
+> {
+  invitation: TInv;
+  tenant: TTenant;
+  mirrorOrder: TOrder | null;
+  targetPlanTier: PlanTier;
+  targetCycle: NewOrderBillingCycle;
+  extraSeats: number;
+  /** Computed target max_employees (seatCap + extraSeats), or null for Business (owner enters manually). */
+  targetMaxEmployees: number | null;
+  startsAt: string;
+  expiresAt: string;
+}
+
+function addCalendarMonthsDateOnly(dateStr: string, months: number): string {
+  const parts = parseDateOnlyParts(dateStr);
+  if (!parts) return dateStr;
+  const d = new Date(Date.UTC(parts.year, parts.month - 1 + months, parts.day, 12, 0, 0));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Finds claimed activation invitations whose chosen plan_tier/extra_seats have not yet been
+ * applied to the newly created tenant (or whose mirror order is not yet linked to tenant_id).
+ */
+export function findPendingPlanApplications<
+  TTenant extends TenantLikeForApply,
+  TInv extends InvitationLikeForApply,
+  TOrder extends OrderLikeForApply
+>(
+  tenants: TTenant[],
+  invitations: TInv[],
+  orders: TOrder[],
+  now: Date = new Date()
+): PendingPlanApplication<TTenant, TInv, TOrder>[] {
+  const results: PendingPlanApplication<TTenant, TInv, TOrder>[] = [];
+
+  for (const inv of invitations) {
+    if (!inv.is_used) continue;
+    if (!isPlanTier(inv.plan_tier)) continue;
+
+    const matchedTenant =
+      (inv.used_by ? tenants.find((t) => t.super_admin?.id === inv.used_by) : undefined) ??
+      tenants.find(
+        (t) => t.name.toLowerCase().trim() === inv.company_name.toLowerCase().trim()
+      );
+    if (!matchedTenant) continue;
+
+    const mirrorOrder = orders.find((o) => o.invitation_id === inv.id) ?? null;
+    const tenantNeedsPlan = !matchedTenant.plan_tier;
+    const orderNeedsLink = Boolean(mirrorOrder && !mirrorOrder.tenant_id);
+    if (!tenantNeedsPlan && !orderNeedsLink) continue;
+
+    const targetCycle: NewOrderBillingCycle = inv.plan_type === 'monthly' ? 'monthly' : 'annual';
+    const extraSeats = Math.max(0, Math.floor(Number(inv.extra_seats) || 0));
+    const cap = seatCap(inv.plan_tier);
+    const targetMaxEmployees = cap !== null ? cap + extraSeats : null;
+
+    const startsAt = inv.used_at
+      ? getCairoDateOnly(new Date(inv.used_at))
+      : getCairoDateOnly(now);
+    const expiresAt = addCalendarMonthsDateOnly(startsAt, targetCycle === 'monthly' ? 1 : 12);
+
+    results.push({
+      invitation: inv,
+      tenant: matchedTenant,
+      mirrorOrder,
+      targetPlanTier: inv.plan_tier,
+      targetCycle,
+      extraSeats,
+      targetMaxEmployees,
+      startsAt,
+      expiresAt,
+    });
+  }
+
+  return results;
 }
 
 /**

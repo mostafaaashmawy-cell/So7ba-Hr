@@ -100,7 +100,8 @@ ALTER TABLE public.subscription_orders
     ADD COLUMN IF NOT EXISTS extra_seats INTEGER NULL,
     ADD COLUMN IF NOT EXISTS extra_seat_unit_price NUMERIC(12, 2) NULL,
     ADD COLUMN IF NOT EXISTS starts_at DATE,
-    ADD COLUMN IF NOT EXISTS expires_at DATE;
+    ADD COLUMN IF NOT EXISTS expires_at DATE,
+    ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ NULL;
 
 DO $$
 BEGIN
@@ -938,3 +939,138 @@ $$;
 
 REVOKE ALL ON FUNCTION public.admin_provision_employee(TEXT, TEXT, TEXT, TEXT, UUID, JSONB) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_provision_employee(TEXT, TEXT, TEXT, TEXT, UUID, JSONB) TO authenticated, service_role;
+
+-- ------------------------------------------------------------------------------
+-- 7. `public.apply_seat_addon_order(p_order_id UUID)` — atomic, idempotent
+--    platform-admin RPC to mark a seat_addon order Paid and increment
+--    tenants.max_employees in a single transaction (preserves NULL / unlimited).
+-- ------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.apply_seat_addon_order(p_order_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_caller_id         UUID := auth.uid();
+    v_is_platform_admin BOOLEAN := false;
+    v_order             RECORD;
+    v_tenant            RECORD;
+    v_new_max           INTEGER;
+    v_now               TIMESTAMPTZ := now();
+BEGIN
+    IF v_caller_id IS NULL THEN
+        RAISE EXCEPTION 'Unauthorized: user not authenticated / غير مصرح: يرجى تسجيل الدخول'
+            USING ERRCODE = '42501';
+    END IF;
+
+    SELECT COALESCE(u.is_platform_admin, false)
+      INTO v_is_platform_admin
+    FROM public.users AS u
+    WHERE u.id = v_caller_id;
+
+    IF NOT COALESCE(v_is_platform_admin, false) THEN
+        RAISE EXCEPTION 'Permission denied: only platform admin can apply seat add-on orders / غير مصرح: هذه العملية متاحة لمدير المنصة فقط'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF p_order_id IS NULL THEN
+        RAISE EXCEPTION 'Order ID is required / معرف الطلب مطلوب'
+            USING ERRCODE = '22023';
+    END IF;
+
+    -- Lock order row first
+    SELECT
+        o.id,
+        o.tenant_id,
+        o.order_kind,
+        o.extra_seats,
+        o.payment_status,
+        o.applied_at
+      INTO v_order
+    FROM public.subscription_orders AS o
+    WHERE o.id = p_order_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Seat add-on order not found / طلب المقاعد الإضافية غير موجود'
+            USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_order.order_kind IS DISTINCT FROM 'seat_addon' THEN
+        RAISE EXCEPTION 'Order is not a seat add-on / هذا الطلب ليس طلب مقاعد إضافية'
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF v_order.tenant_id IS NULL THEN
+        RAISE EXCEPTION 'Seat add-on order must be linked to a client workspace / يجب ربط طلب المقاعد الإضافية بشركة مسجلة'
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF COALESCE(v_order.extra_seats, 0) <= 0 THEN
+        RAISE EXCEPTION 'Seat add-on order must specify at least 1 extra seat / يجب أن يحتوي الطلب على مقعد إضافي واحد على الأقل'
+            USING ERRCODE = '22023';
+    END IF;
+
+    -- Lock tenant row to prevent concurrent read-modify-write races
+    SELECT t.id, t.max_employees
+      INTO v_tenant
+    FROM public.tenants AS t
+    WHERE t.id = v_order.tenant_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Target client workspace not found / مساحة عمل العميل غير موجودة'
+            USING ERRCODE = 'P0002';
+    END IF;
+
+    -- Idempotent: if already applied, do NOT double-count seats
+    IF v_order.applied_at IS NOT NULL THEN
+        IF v_order.payment_status IS DISTINCT FROM 'paid' THEN
+            UPDATE public.subscription_orders
+            SET payment_status = 'paid'
+            WHERE id = v_order.id;
+        END IF;
+
+        RETURN jsonb_build_object(
+            'success', true,
+            'already_applied', true,
+            'order_id', v_order.id,
+            'tenant_id', v_tenant.id,
+            'max_employees', v_tenant.max_employees,
+            'seats_added', 0,
+            'applied_at', v_order.applied_at
+        );
+    END IF;
+
+    -- Preserve NULL (unlimited); otherwise atomically increment max_employees
+    IF v_tenant.max_employees IS NULL THEN
+        v_new_max := NULL;
+    ELSE
+        v_new_max := v_tenant.max_employees + v_order.extra_seats;
+        UPDATE public.tenants
+        SET max_employees = v_new_max,
+            updated_at = v_now
+        WHERE id = v_tenant.id;
+    END IF;
+
+    UPDATE public.subscription_orders
+    SET payment_status = 'paid',
+        applied_at = v_now
+    WHERE id = v_order.id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'already_applied', false,
+        'order_id', v_order.id,
+        'tenant_id', v_tenant.id,
+        'previous_max_employees', v_tenant.max_employees,
+        'max_employees', v_new_max,
+        'seats_added', v_order.extra_seats,
+        'applied_at', v_now
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.apply_seat_addon_order(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.apply_seat_addon_order(UUID) TO authenticated;

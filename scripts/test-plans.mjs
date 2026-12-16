@@ -10,11 +10,16 @@ import {
   PLAN_TIERS,
   calculateSeatAddonTotal,
   calculateSubscriptionOrderTotal,
+  cairoEndOfDayIso,
+  computeEffectiveMaxEmployeesForRenewal,
+  computeInitialClientExtraSeats,
   computeMaxEmployeesAfterAddon,
   computeOrderPeriodMonths,
   computePlatformMrr,
   evaluateSubscriptionStanding,
   extraSeatPrice,
+  findPendingPlanApplications,
+  getActiveSeatAddonSeats,
   getCairoDateOnly,
   getExpiredSeatAddons,
   isFeatureAllowed,
@@ -145,6 +150,174 @@ runCase('add-on total = seats × manual price per seat, and computeMaxEmployeesA
   assert.equal(computeMaxEmployeesAfterAddon(15, 5), 20);
   // Client on legacy Ashmawy Org (10 seats) buys 4-seat add-on -> 14 seats
   assert.equal(computeMaxEmployeesAfterAddon(10, 4), 14);
+  // Unlimited tenant (max_employees = null) stays unlimited (null)
+  assert.equal(computeMaxEmployeesAfterAddon(null, 10), null);
+  assert.equal(computeMaxEmployeesAfterAddon(undefined, 5), null);
+});
+
+runCase('renewal & tier change preserve active paid add-on seats, manual extra seats, and legacy quotas', () => {
+  const now = new Date('2026-06-15T10:00:00Z');
+  const orders = [
+    {
+      id: 'addon-active',
+      tenant_id: 't-1',
+      company_name: 'Acme Co',
+      order_kind: 'seat_addon',
+      payment_status: 'paid',
+      extra_seats: 8,
+      starts_at: '2026-03-01',
+      expires_at: '2026-12-31',
+      amount: 3200,
+    },
+    {
+      id: 'addon-expired',
+      tenant_id: 't-1',
+      company_name: 'Acme Co',
+      order_kind: 'seat_addon',
+      payment_status: 'paid',
+      extra_seats: 4,
+      starts_at: '2026-01-01',
+      expires_at: '2026-04-01',
+      amount: 1000,
+    },
+    {
+      id: 'addon-pending',
+      tenant_id: 't-1',
+      company_name: 'Acme Co',
+      order_kind: 'seat_addon',
+      payment_status: 'pending',
+      extra_seats: 6,
+      starts_at: '2026-06-01',
+      expires_at: '2026-12-31',
+      amount: 2000,
+    },
+  ];
+
+  // Active paid add-on seats = 8 (expired 4 and pending 6 excluded from active auto-sum)
+  const activeAddonSeats = getActiveSeatAddonSeats('t-1', 'Acme Co', orders, now);
+  assert.equal(activeAddonSeats, 8);
+
+  // Renewal on Growth (50) + 5 extra on main order + 8 active add-on = 63
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'growth',
+      orderExtraSeats: 5,
+      activeAddonSeats,
+      currentMaxEmployees: 28,
+    }),
+    63
+  );
+
+  // Renewal when all add-ons are expired (activeAddonSeats = 0): Growth (50) + 3 extra = 53
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'growth',
+      orderExtraSeats: 3,
+      activeAddonSeats: 0,
+      currentMaxEmployees: 50,
+    }),
+    53
+  );
+
+  // ClientDetailsModal: tenant on Starter (15) with max=28 and 8 active add-on seats => 5 manual extra seats
+  const initialExtra = computeInitialClientExtraSeats(28, 'starter', activeAddonSeats);
+  assert.equal(initialExtra, 5);
+  // Changing tier Starter -> Scale (100) keeps both 5 manual extra + 8 active add-on = 113
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'scale',
+      orderExtraSeats: initialExtra,
+      activeAddonSeats,
+      currentMaxEmployees: 28,
+    }),
+    113
+  );
+
+  // Legacy tenant (plan_tier = null, max_employees = 200) keeps 200 unless explicitly changed
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: null,
+      orderExtraSeats: 0,
+      activeAddonSeats: 0,
+      currentMaxEmployees: 200,
+    }),
+    200
+  );
+});
+
+runCase('cairoEndOfDayIso computes end-of-day in Africa/Cairo across winter (UTC+2) and DST (UTC+3)', () => {
+  // Winter in Cairo (December = UTC+2): 2026-12-31 23:59:59+02:00 === 2026-12-31T21:59:59.000Z
+  assert.equal(cairoEndOfDayIso('2026-12-31'), '2026-12-31T21:59:59.000Z');
+  // Summer DST in Cairo (July = UTC+3): 2026-07-15 23:59:59+03:00 === 2026-07-15T20:59:59.000Z
+  assert.equal(cairoEndOfDayIso('2026-07-15'), '2026-07-15T20:59:59.000Z');
+});
+
+runCase('findPendingPlanApplications identifies claimed invitations awaiting plan & mirror-order linking', () => {
+  const tenants = [
+    {
+      id: 'tenant-new',
+      name: 'New Client Co',
+      plan_tier: null,
+      max_employees: 50,
+      super_admin: { id: 'user-founder' },
+    },
+    {
+      id: 'tenant-applied',
+      name: 'Already Applied Co',
+      plan_tier: 'starter',
+      max_employees: 20,
+      super_admin: { id: 'user-applied' },
+    },
+  ];
+  const invitations = [
+    {
+      id: 'inv-1',
+      company_name: 'New Client Co',
+      is_used: true,
+      used_by: 'user-founder',
+      used_at: '2026-12-10T10:00:00Z',
+      plan_type: 'annual',
+      plan_tier: 'growth',
+      extra_seats: 10,
+    },
+    {
+      id: 'inv-2',
+      company_name: 'Already Applied Co',
+      is_used: true,
+      used_by: 'user-applied',
+      used_at: '2026-12-01T10:00:00Z',
+      plan_type: 'annual',
+      plan_tier: 'starter',
+      extra_seats: 5,
+    },
+  ];
+  const orders = [
+    {
+      id: 'ord-mirror-1',
+      order_number: 'ORD-MIRROR1',
+      invitation_id: 'inv-1',
+      tenant_id: null,
+      company_name: 'New Client Co',
+      amount: 17000,
+    },
+    {
+      id: 'ord-mirror-2',
+      order_number: 'ORD-MIRROR2',
+      invitation_id: 'inv-2',
+      tenant_id: 'tenant-applied',
+      company_name: 'Already Applied Co',
+      amount: 8500,
+    },
+  ];
+
+  const pending = findPendingPlanApplications(tenants, invitations, orders);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].tenant.id, 'tenant-new');
+  assert.equal(pending[0].targetPlanTier, 'growth');
+  assert.equal(pending[0].targetMaxEmployees, 60); // 50 + 10
+  assert.equal(pending[0].mirrorOrder?.id, 'ord-mirror-1');
+  assert.equal(pending[0].startsAt, '2026-12-10');
+  assert.equal(pending[0].expiresAt, '2027-12-10');
 });
 
 // 4. Expired add-on detection (Africa/Cairo calendar date edge)

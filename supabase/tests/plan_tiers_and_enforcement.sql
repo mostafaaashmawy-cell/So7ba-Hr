@@ -24,51 +24,62 @@ DECLARE
     v_tenant_grace   UUID := 'c2222222-2222-2222-2222-222222222222';
     v_tenant_expired UUID := 'c3333333-3333-3333-3333-333333333333';
     v_tenant_susp    UUID := 'c4444444-4444-4444-4444-444444444444';
+    v_tenant_unlim   UUID := 'c5555555-5555-5555-5555-555555555555';
     v_admin_cap      UUID := 'd1111111-1111-1111-1111-111111111111';
     v_emp_cap        UUID := 'd1111111-1111-1111-1111-111111111112';
     v_emp_extra      UUID := 'd1111111-1111-1111-1111-111111111113';
     v_admin_grace    UUID := 'd2222222-2222-2222-2222-222222222221';
     v_admin_expired  UUID := 'd3333333-3333-3333-3333-333333333331';
     v_admin_susp     UUID := 'd4444444-4444-4444-4444-444444444441';
+    v_platform_admin UUID := 'd5555555-5555-5555-5555-555555555551';
     v_main_order_id  UUID := 'e1111111-1111-1111-1111-111111111111';
+    v_addon_cap_id   UUID := 'e2222222-2222-2222-2222-222222222222';
+    v_addon_unlim_id UUID := 'e3333333-3333-3333-3333-333333333333';
 BEGIN
     -- 1. Create test tenants:
     --    a) starter tenant at cap=2 (healthy)
     --    b) growth tenant in 7-day grace (expired 3 days ago)
     --    c) scale tenant expired past 7-day grace (expired 10 days ago)
     --    d) legacy tenant (plan_tier NULL) suspended
+    --    e) unlimited tenant (max_employees NULL)
     INSERT INTO public.tenants (id, name, subscription_status, subscription_plan, plan_tier, max_employees, subscription_expires_at)
     VALUES
-        (v_tenant_cap,     'Cap Test Co',     'active',    'annual',  'starter', 2,    now() + INTERVAL '60 days'),
-        (v_tenant_grace,   'Grace Test Co',   'active',    'monthly', 'growth',  50,   now() - INTERVAL '3 days'),
-        (v_tenant_expired, 'Expired Test Co', 'active',    'annual',  'scale',   100,  now() - INTERVAL '10 days'),
-        (v_tenant_susp,    'Legacy Susp Co',  'suspended', 'annual',  NULL,      10,   now() + INTERVAL '90 days');
+        (v_tenant_cap,     'Cap Test Co',       'active',    'annual',  'starter',  2,    now() + INTERVAL '60 days'),
+        (v_tenant_grace,   'Grace Test Co',     'active',    'monthly', 'growth',   50,   now() - INTERVAL '3 days'),
+        (v_tenant_expired, 'Expired Test Co',   'active',    'annual',  'scale',    100,  now() - INTERVAL '10 days'),
+        (v_tenant_susp,    'Legacy Susp Co',    'suspended', 'annual',  NULL,       10,   now() + INTERVAL '90 days'),
+        (v_tenant_unlim,   'Unlimited Test Co', 'active',    'annual',  'business', NULL, now() + INTERVAL '90 days');
 
-    -- Verify additive subscription_orders columns (main order + linked seat_addon)
+    -- Verify additive subscription_orders columns (main order + linked seat_addon, all with unique order_number)
     INSERT INTO public.subscription_orders (
-        id, tenant_id, company_name, plan_type, billing_cycle, plan_tier,
+        id, order_number, tenant_id, company_name, plan_type, billing_cycle, plan_tier,
         order_kind, extra_seats, extra_seat_unit_price, amount, payment_status, starts_at, expires_at
     )
     VALUES (
-        v_main_order_id, v_tenant_cap, 'Cap Test Co', 'annual', 'annual', 'starter',
+        v_main_order_id, 'TEST-MAIN-001', v_tenant_cap, 'Cap Test Co', 'annual', 'annual', 'starter',
         'subscription', 5, 450, 8250, 'paid', CURRENT_DATE, CURRENT_DATE + 365
     );
 
     INSERT INTO public.subscription_orders (
-        tenant_id, company_name, plan_type, billing_cycle, plan_tier,
+        id, order_number, tenant_id, company_name, plan_type, billing_cycle, plan_tier,
         order_kind, parent_order_id, extra_seats, extra_seat_unit_price, amount, payment_status, starts_at, expires_at
     )
-    VALUES (
-        v_tenant_cap, 'Cap Test Co', 'annual', 'annual', 'starter',
-        'seat_addon', v_main_order_id, 3, 400, 1200, 'paid', CURRENT_DATE, CURRENT_DATE + 365
-    );
+    VALUES
+        (
+            v_addon_cap_id, 'TEST-ADDON-001', v_tenant_cap, 'Cap Test Co', 'annual', 'annual', 'starter',
+            'seat_addon', v_main_order_id, 3, 400, 1200, 'pending', CURRENT_DATE, CURRENT_DATE + 365
+        ),
+        (
+            v_addon_unlim_id, 'TEST-ADDON-UNLIM-001', v_tenant_unlim, 'Unlimited Test Co', 'annual', 'annual', 'business',
+            'seat_addon', NULL, 10, 350, 3500, 'pending', CURRENT_DATE, CURRENT_DATE + 365
+        );
 
     -- Verify invalid order_kind is rejected by CHECK constraint
     BEGIN
         INSERT INTO public.subscription_orders (
-            tenant_id, company_name, plan_type, order_kind, amount, payment_status
+            order_number, tenant_id, company_name, plan_type, order_kind, amount, payment_status
         ) VALUES (
-            v_tenant_cap, 'Cap Test Co', 'annual', 'bogus_kind', 100, 'pending'
+            'TEST-BOGUS-001', v_tenant_cap, 'Cap Test Co', 'annual', 'bogus_kind', 100, 'pending'
         );
         INSERT INTO plan_assert_failures VALUES ('order_kind_check', 'Invalid order_kind was allowed');
     EXCEPTION WHEN check_violation THEN
@@ -98,6 +109,9 @@ BEGIN
          '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
         ('00000000-0000-0000-0000-000000000000', v_admin_susp, 'authenticated', 'authenticated',
          'susp-admin@example.test', extensions.crypt('Pass1234!', extensions.gen_salt('bf')), now(),
+         '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
+        ('00000000-0000-0000-0000-000000000000', v_platform_admin, 'authenticated', 'authenticated',
+         'platform-owner@example.test', extensions.crypt('Pass1234!', extensions.gen_salt('bf')), now(),
          '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now());
 
     -- Attach admins (postgres bypasses trigger; cap tenant gets 2/2 users -> at cap)
@@ -106,6 +120,7 @@ BEGIN
     UPDATE public.users SET tenant_id = v_tenant_grace, role = 'super_admin', full_name = 'Grace Admin' WHERE id = v_admin_grace;
     UPDATE public.users SET tenant_id = v_tenant_expired, role = 'super_admin', full_name = 'Expired Admin' WHERE id = v_admin_expired;
     UPDATE public.users SET tenant_id = v_tenant_susp, role = 'super_admin', full_name = 'Susp Admin' WHERE id = v_admin_susp;
+    UPDATE public.users SET tenant_id = v_tenant_unlim, role = 'super_admin', is_platform_admin = true, full_name = 'Platform Admin' WHERE id = v_platform_admin;
 END $$;
 
 -- ------------------------------------------------------------------------------
@@ -180,10 +195,16 @@ BEGIN
             INSERT INTO plan_assert_failures VALUES ('tenant_admin_cannot_change_plan_tier', SQLSTATE || ' ' || SQLERRM);
         END IF;
     END;
+    -- Tenant admin (non-platform-admin) calling apply_seat_addon_order MUST fail with 42501
+    BEGIN
+        PERFORM public.apply_seat_addon_order('e2222222-2222-2222-2222-222222222222'::uuid);
+        INSERT INTO plan_assert_failures VALUES ('non_platform_apply_addon_denied', 'Non-platform-admin applied seat add-on');
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE <> '42501' THEN
+            INSERT INTO plan_assert_failures VALUES ('non_platform_apply_addon_denied', SQLSTATE || ' ' || SQLERRM);
+        END IF;
+    END;
 END $$;
-
--- ------------------------------------------------------------------------------
--- 3. Test as authenticated: Grace Admin (expired 3 days ago -> in_grace=true, good_standing=true)
 -- ------------------------------------------------------------------------------
 SELECT set_config('request.jwt.claim.sub', 'd2222222-2222-2222-2222-222222222221', true);
 
@@ -298,7 +319,60 @@ BEGIN
 END $$;
 
 -- ------------------------------------------------------------------------------
--- 6. Verify anon cannot execute tenant_seat_status()
+-- 6. Test apply_seat_addon_order as platform admin (once, twice idempotent, unlimited)
+-- ------------------------------------------------------------------------------
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'd5555555-5555-5555-5555-555555555551', true);
+
+DO $$
+DECLARE
+    v_res1   JSONB;
+    v_res2   JSONB;
+    v_res3   JSONB;
+    v_max    INTEGER;
+    v_status TEXT;
+    v_app    TIMESTAMPTZ;
+BEGIN
+    -- First application: cap=2 + 3 seats = 5
+    v_res1 := public.apply_seat_addon_order('e2222222-2222-2222-2222-222222222222'::uuid);
+    SELECT max_employees INTO v_max FROM public.tenants WHERE id = 'c1111111-1111-1111-1111-111111111111'::uuid;
+    SELECT payment_status, applied_at INTO v_status, v_app
+    FROM public.subscription_orders WHERE id = 'e2222222-2222-2222-2222-222222222222'::uuid;
+
+    IF (v_res1->>'already_applied')::boolean IS DISTINCT FROM false
+       OR v_max IS DISTINCT FROM 5
+       OR v_status IS DISTINCT FROM 'paid'
+       OR v_app IS NULL
+    THEN
+        INSERT INTO plan_assert_failures VALUES (
+            'apply_addon_once',
+            format('Unexpected first apply: res=%s max=%s status=%s applied_at=%s', v_res1, v_max, v_status, v_app)
+        );
+    END IF;
+
+    -- Second application (idempotent): MUST NOT double-count (max stays 5)
+    v_res2 := public.apply_seat_addon_order('e2222222-2222-2222-2222-222222222222'::uuid);
+    SELECT max_employees INTO v_max FROM public.tenants WHERE id = 'c1111111-1111-1111-1111-111111111111'::uuid;
+    IF (v_res2->>'already_applied')::boolean IS DISTINCT FROM true OR v_max IS DISTINCT FROM 5 THEN
+        INSERT INTO plan_assert_failures VALUES (
+            'apply_addon_idempotent',
+            format('Second apply double-counted or wrong flag: res=%s max=%s', v_res2, v_max)
+        );
+    END IF;
+
+    -- Unlimited tenant (max_employees IS NULL): MUST stay NULL
+    v_res3 := public.apply_seat_addon_order('e3333333-3333-3333-3333-333333333333'::uuid);
+    SELECT max_employees INTO v_max FROM public.tenants WHERE id = 'c5555555-5555-5555-5555-555555555555'::uuid;
+    IF v_max IS NOT NULL OR (v_res3->>'success')::boolean IS DISTINCT FROM true THEN
+        INSERT INTO plan_assert_failures VALUES (
+            'apply_addon_unlimited_preserved',
+            format('Unlimited tenant lost NULL max_employees: res=%s max=%s', v_res3, v_max)
+        );
+    END IF;
+END $$;
+
+-- ------------------------------------------------------------------------------
+-- 7. Verify anon cannot execute tenant_seat_status() or apply_seat_addon_order()
 -- ------------------------------------------------------------------------------
 RESET ROLE;
 SET LOCAL ROLE anon;
@@ -310,8 +384,16 @@ EXCEPTION WHEN insufficient_privilege THEN
     NULL;
 END $$;
 
+DO $$
+BEGIN
+    PERFORM public.apply_seat_addon_order('e2222222-2222-2222-2222-222222222222'::uuid);
+    INSERT INTO plan_assert_failures VALUES ('anon_denied_apply_addon', 'anon was allowed to execute apply_seat_addon_order()');
+EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+END $$;
+
 -- ------------------------------------------------------------------------------
--- 7. Test defence-in-depth trigger under service_role bypass
+-- 8. Test defence-in-depth trigger under service_role bypass
 -- ------------------------------------------------------------------------------
 RESET ROLE;
 

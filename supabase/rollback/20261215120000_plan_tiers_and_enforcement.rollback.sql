@@ -11,8 +11,9 @@ DROP TRIGGER IF EXISTS trg_enforce_tenant_seat_limit ON public.users;
 DROP FUNCTION IF EXISTS public.enforce_tenant_seat_limit();
 DROP FUNCTION IF EXISTS public._tenant_seat_capacity_exceeded(UUID, UUID);
 
--- 2. Drop tenant_seat_status RPC
+-- 2. Drop tenant_seat_status & apply_seat_addon_order RPCs
 DROP FUNCTION IF EXISTS public.tenant_seat_status();
+DROP FUNCTION IF EXISTS public.apply_seat_addon_order(UUID);
 
 -- 3. Drop optional partial indexes added for seat add-ons
 DROP INDEX IF EXISTS public.idx_subscription_orders_seat_addon_expiry;

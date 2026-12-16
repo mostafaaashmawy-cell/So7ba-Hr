@@ -424,6 +424,7 @@ export interface SubscriptionOrderRecord {
   invoice_date?: string;
   starts_at?: string | null;
   expires_at?: string | null;
+  applied_at?: string | null;
   notes?: string | null;
   invitation_id?: string | null;
   created_at?: string;

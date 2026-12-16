@@ -206,6 +206,11 @@ export default function NewActivationModal({
                 {isRtl ? 'تم حجز مساحة العمل لشركة:' : 'Workspace reserved for:'}{' '}
                 <strong className="text-slate-900 dark:text-white">{formCompany}</strong>
               </p>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 font-medium">
+                {isRtl
+                  ? 'بعد إكمال العميل التفعيل، اضغط "تطبيق الباقة" من لوحة التحكم لتفعيل الباقة والمقاعد وربط الفاتورة.'
+                  : 'After the client activates, click "Apply plan" in the platform console to set their tier, seats, and link the order.'}
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -413,6 +418,11 @@ export default function NewActivationModal({
                     : 'Custom (100+)'}
                 </span>
               </div>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 pt-1">
+                {isRtl
+                  ? 'ملاحظة: يتم تطبيق الباقة والمقاعد المختارة من لوحة التحكم عبر زر "تطبيق الباقة" فور إكمال العميل للتفعيل.'
+                  : 'Note: The selected plan tier and seats are applied from the Platform Console ("Apply plan") right after the client activates.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

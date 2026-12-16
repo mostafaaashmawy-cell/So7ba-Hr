@@ -23,12 +23,18 @@ import NewOrderModal from '@/components/platform-admin/NewOrderModal';
 import InvoiceModal from '@/components/platform-admin/InvoiceModal';
 import NewActivationModal, { NewActivationPayload } from '@/components/platform-admin/NewActivationModal';
 import NewAdSpendModal from '@/components/platform-admin/NewAdSpendModal';
+import ApplyActivationPlanModal from '@/components/platform-admin/ApplyActivationPlanModal';
 import { exportToCSV } from '@/lib/utils/csvExport';
+import { useLanguage } from '@/lib/context/LanguageContext';
 import {
   OrderKind,
-  computeMaxEmployeesAfterAddon,
+  PendingPlanApplication,
+  cairoEndOfDayIso,
+  computeEffectiveMaxEmployeesForRenewal,
+  findPendingPlanApplications,
+  getActiveSeatAddonSeats,
+  getPlanTierLabel,
   isPlanTier,
-  seatCap,
 } from '@/lib/plans';
 import { ShieldAlert, Lock, ArrowLeft, RefreshCw } from 'lucide-react';
 import HumAiLogo from '@/components/common/HumAiLogo';
@@ -38,6 +44,7 @@ const DEFAULT_APP_DOMAIN = process.env.NEXT_PUBLIC_APP_URL || 'https://system.hu
 export default function PlatformAdminPage() {
   const router = useRouter();
   const supabase = createClient();
+  const { isRtl } = useLanguage();
 
   const [appDomain, setAppDomain] = useState(DEFAULT_APP_DOMAIN);
   const [activeTab, setActiveTab] = useState<SuperConsoleTab>('overview');
@@ -69,6 +76,11 @@ export default function PlatformAdminPage() {
   const [orderModalParentOrderId, setOrderModalParentOrderId] = useState<string | null>(null);
   const [selectedClientForModal, setSelectedClientForModal] = useState<TenantRecord | null>(null);
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<SubscriptionOrderRecord | null>(null);
+  const [selectedPendingPlan, setSelectedPendingPlan] = useState<PendingPlanApplication<
+    TenantRecord,
+    TenantInvitationRecord,
+    SubscriptionOrderRecord
+  > | null>(null);
 
   const openOrderModal = (
     tenant: TenantRecord | null = null,
@@ -268,8 +280,14 @@ export default function PlatformAdminPage() {
     autoExtendTenant: boolean
   ) => {
     const kind: OrderKind = orderData.order_kind === 'seat_addon' ? 'seat_addon' : 'subscription';
-    // 1. Insert Order
-    const { error: orderErr } = await supabase
+    const wantsPaidAddon =
+      kind === 'seat_addon' &&
+      orderData.payment_status === 'paid' &&
+      Boolean(orderData.tenant_id) &&
+      Number(orderData.extra_seats || 0) > 0;
+
+    // 1. Insert Order (for paid seat_addon, insert pending first so the atomic RPC marks it paid + raises seats together)
+    const { data: insertedOrder, error: orderErr } = await supabase
       .from('subscription_orders')
       .insert({
         order_number: orderData.order_number,
@@ -293,7 +311,7 @@ export default function PlatformAdminPage() {
         amount: orderData.amount || 0,
         currency: 'EGP',
         payment_method: orderData.payment_method || 'bank_transfer',
-        payment_status: orderData.payment_status || 'paid',
+        payment_status: wantsPaidAddon ? 'pending' : orderData.payment_status || 'paid',
         payment_reference: orderData.payment_reference || null,
         invoice_date: orderData.invoice_date,
         starts_at: orderData.starts_at || null,
@@ -305,24 +323,22 @@ export default function PlatformAdminPage() {
 
     if (orderErr) throw orderErr;
 
-    // 2a. Seat Add-On: when Paid, raise tenants.max_employees by +extra_seats
-    if (
-      kind === 'seat_addon' &&
-      orderData.tenant_id &&
-      orderData.payment_status === 'paid' &&
-      Number(orderData.extra_seats || 0) > 0
-    ) {
-      const tenant = tenants.find((t) => t.id === orderData.tenant_id);
-      if (tenant) {
-        const nextMax = computeMaxEmployeesAfterAddon(tenant.max_employees, orderData.extra_seats);
-        await supabase
-          .from('tenants')
-          .update({ max_employees: nextMax })
-          .eq('id', tenant.id);
+    // 2a. Seat Add-On: atomically mark Paid & raise tenants.max_employees via SECURITY DEFINER RPC
+    if (wantsPaidAddon && insertedOrder?.id) {
+      const { error: applyErr } = await supabase.rpc('apply_seat_addon_order', {
+        p_order_id: insertedOrder.id,
+      });
+      if (applyErr) {
+        await loadPlatformData();
+        throw new Error(
+          isRtl
+            ? `تم حفظ الطلب كمعلّق ولكن تعذر إضافة المقاعد: ${applyErr.message}`
+            : `Order saved as pending, but failed to apply extra seats: ${applyErr.message}`
+        );
       }
     }
 
-    // 2b. Main Subscription: auto-extend tenant subscription, tier & seat cap when requested
+    // 2b. Main Subscription: auto-extend tenant subscription, tier & seat cap (preserving active paid add-on seats)
     if (
       kind === 'subscription' &&
       autoExtendTenant &&
@@ -333,7 +349,7 @@ export default function PlatformAdminPage() {
       if (tenant) {
         let nextExpiryIso: string;
         if (orderData.expires_at) {
-          nextExpiryIso = new Date(`${orderData.expires_at}T23:59:59Z`).toISOString();
+          nextExpiryIso = cairoEndOfDayIso(orderData.expires_at);
         } else {
           const baseDate =
             tenant.subscription_expires_at && new Date(tenant.subscription_expires_at) > new Date()
@@ -346,7 +362,8 @@ export default function PlatformAdminPage() {
           } else {
             baseDate.setFullYear(baseDate.getFullYear() + 1);
           }
-          nextExpiryIso = baseDate.toISOString();
+          const dateStr = baseDate.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+          nextExpiryIso = cairoEndOfDayIso(dateStr);
         }
 
         const tenantUpdate: Record<string, unknown> = {
@@ -357,16 +374,23 @@ export default function PlatformAdminPage() {
 
         if (isPlanTier(orderData.plan_tier)) {
           tenantUpdate.plan_tier = orderData.plan_tier;
-          const cap = seatCap(orderData.plan_tier);
-          if (cap !== null) {
-            tenantUpdate.max_employees = cap + Math.max(0, Number(orderData.extra_seats || 0));
+          const activeAddonSeats = getActiveSeatAddonSeats(tenant.id, tenant.name, orders);
+          const effectiveMax = computeEffectiveMaxEmployeesForRenewal({
+            tier: orderData.plan_tier,
+            orderExtraSeats: orderData.extra_seats,
+            activeAddonSeats,
+            currentMaxEmployees: tenant.max_employees,
+          });
+          if (effectiveMax !== null) {
+            tenantUpdate.max_employees = effectiveMax;
           }
         }
 
-        await supabase
+        const { error: tenantUpdateErr } = await supabase
           .from('tenants')
           .update(tenantUpdate)
           .eq('id', tenant.id);
+        if (tenantUpdateErr) throw tenantUpdateErr;
       }
     }
 
@@ -375,33 +399,65 @@ export default function PlatformAdminPage() {
 
   const handleUpdateOrderStatus = async (orderId: string, newStatus: string) => {
     const existingOrder = orders.find((o) => o.id === orderId);
+
+    // Seat Add-On -> Paid MUST go through the atomic, idempotent RPC so Paid & max_employees stay in sync
+    if (existingOrder?.order_kind === 'seat_addon' && newStatus === 'paid') {
+      const { error: rpcErr } = await supabase.rpc('apply_seat_addon_order', {
+        p_order_id: orderId,
+      });
+      if (rpcErr) {
+        throw new Error(
+          isRtl
+            ? `تعذر تفعيل إضافة المقاعد وتحديث حالة الدفع: ${rpcErr.message}`
+            : `Failed to apply seat add-on and mark Paid: ${rpcErr.message}`
+        );
+      }
+      await loadPlatformData();
+      return;
+    }
+
     const { error } = await supabase
       .from('subscription_orders')
       .update({ payment_status: newStatus })
       .eq('id', orderId);
 
     if (error) throw error;
+    await loadPlatformData();
+  };
 
-    // When a pending seat_addon is marked Paid, raise tenants.max_employees by +extra_seats
-    if (
-      existingOrder &&
-      existingOrder.order_kind === 'seat_addon' &&
-      existingOrder.payment_status !== 'paid' &&
-      newStatus === 'paid' &&
-      existingOrder.tenant_id &&
-      Number(existingOrder.extra_seats || 0) > 0
-    ) {
-      const tenant = tenants.find((t) => t.id === existingOrder.tenant_id);
-      if (tenant) {
-        const nextMax = computeMaxEmployeesAfterAddon(
-          tenant.max_employees,
-          existingOrder.extra_seats
-        );
-        await supabase
-          .from('tenants')
-          .update({ max_employees: nextMax })
-          .eq('id', tenant.id);
-      }
+  const handleApplyActivationPlan = async (params: {
+    tenantId: string;
+    planTier: PendingPlanApplication['targetPlanTier'];
+    billingCycle: PendingPlanApplication['targetCycle'];
+    maxEmployees: number | null;
+    mirrorOrderId: string | null;
+    startsAt: string;
+    expiresAt: string;
+  }) => {
+    const { error: tenantErr } = await supabase
+      .from('tenants')
+      .update({
+        plan_tier: params.planTier,
+        subscription_plan: params.billingCycle,
+        max_employees: params.maxEmployees,
+        subscription_status: 'active',
+        subscription_expires_at: cairoEndOfDayIso(params.expiresAt),
+      })
+      .eq('id', params.tenantId);
+
+    if (tenantErr) throw tenantErr;
+
+    if (params.mirrorOrderId) {
+      const { error: orderLinkErr } = await supabase
+        .from('subscription_orders')
+        .update({
+          tenant_id: params.tenantId,
+          starts_at: params.startsAt,
+          expires_at: params.expiresAt,
+        })
+        .eq('id', params.mirrorOrderId);
+
+      if (orderLinkErr) throw orderLinkErr;
     }
 
     await loadPlatformData();
@@ -483,6 +539,9 @@ export default function PlatformAdminPage() {
     exportToCSV(exportData, `humai-master-export-${new Date().toISOString().split('T')[0]}`);
   };
 
+  // Pending plan applications for newly activated clients (without modifying claim_activation_token)
+  const pendingPlanApplications = findPendingPlanApplications(tenants, invitations, orders);
+
   // Expiring count for header badge
   const now = new Date();
   const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -548,6 +607,55 @@ export default function PlatformAdminPage() {
 
       {/* Main Tab View */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
+        {pendingPlanApplications.length > 0 && (
+          <div
+            dir={isRtl ? 'rtl' : 'ltr'}
+            className="p-4 sm:p-5 rounded-2xl bg-emerald-500/10 border-2 border-emerald-500/30 space-y-3"
+          >
+            <div className="text-xs">
+              <span className="font-extrabold text-emerald-800 dark:text-emerald-300 block text-sm">
+                {isRtl
+                  ? `عملاء مفعّلون حديثاً بانتظار تطبيق الباقة والمقاعد (${pendingPlanApplications.length})`
+                  : `Newly activated clients awaiting plan & seat application (${pendingPlanApplications.length})`}
+              </span>
+              <span className="text-slate-600 dark:text-slate-300">
+                {isRtl
+                  ? 'أكمل العميل التفعيل. اضغط "تطبيق الباقة" لتعيين الباقة وحد المقاعد وربط الفاتورة بمساحة العمل.'
+                  : 'Activation was claimed. Click "Apply plan" to set the invitation tier, seat quota, and link the mirror order.'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {pendingPlanApplications.map((app) => (
+                <div
+                  key={app.invitation.id}
+                  className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <span className="font-extrabold text-slate-950 dark:text-white block">
+                      {app.tenant.name}
+                    </span>
+                    <span className="text-[11px] text-slate-500 tabular-nums">
+                      {getPlanTierLabel(app.targetPlanTier, isRtl)} •{' '}
+                      {app.targetMaxEmployees !== null
+                        ? `${app.targetMaxEmployees} ${isRtl ? 'مقعد' : 'seats'}`
+                        : isRtl
+                        ? 'مقاعد مخصصة (Business)'
+                        : 'Custom seats (Business)'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPendingPlan(app)}
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition-all"
+                  >
+                    {isRtl ? 'تطبيق الباقة' : 'Apply plan'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'overview' && (
           <OverviewTab
             tenants={tenants}
@@ -670,6 +778,15 @@ export default function PlatformAdminPage() {
         <NewAdSpendModal
           onClose={() => setIsAdSpendModalOpen(false)}
           onCreateExpense={handleCreateExpense}
+        />
+      )}
+
+      {/* 6. Apply Plan After Client Activation Modal */}
+      {selectedPendingPlan && (
+        <ApplyActivationPlanModal
+          application={selectedPendingPlan}
+          onClose={() => setSelectedPendingPlan(null)}
+          onConfirm={handleApplyActivationPlan}
         />
       )}
     </div>

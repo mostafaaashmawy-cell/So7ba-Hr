@@ -17,14 +17,17 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import {
   PLAN_TIER_LIST,
   PlanTier,
+  cairoEndOfDayIso,
   calculateSubscriptionOrderTotal,
+  computeEffectiveMaxEmployeesForRenewal,
+  computeInitialClientExtraSeats,
   extraSeatPrice,
+  getActiveSeatAddonSeats,
   getBillingCycleLabel,
   getExpiredSeatAddons,
   getPlanTierLabel,
   isPlanTier,
   isSeatAddonExpired,
-  seatCap,
 } from '@/lib/plans';
 
 interface ClientDetailsModalProps {
@@ -46,32 +49,50 @@ export default function ClientDetailsModal({
 }: ClientDetailsModalProps) {
   const { isRtl } = useLanguage();
 
+  const initialTier: PlanTier | '' = isPlanTier(tenant.plan_tier) ? tenant.plan_tier : '';
+
+  const activeAddonSeats = useMemo(
+    () => getActiveSeatAddonSeats(tenant.id, tenant.name, orders),
+    [tenant.id, tenant.name, orders]
+  );
+
   const [name, setName] = useState(tenant.name || '');
   const [status, setStatus] = useState<'active' | 'suspended' | 'expired'>(
     tenant.subscription_status || 'active'
   );
-  const [planTier, setPlanTier] = useState<PlanTier | ''>(
-    isPlanTier(tenant.plan_tier) ? tenant.plan_tier : ''
-  );
+  const [planTier, setPlanTier] = useState<PlanTier | ''>(initialTier);
   const [plan, setPlan] = useState<'monthly' | 'semi_annual' | 'annual' | 'enterprise' | 'custom'>(
     tenant.subscription_plan || 'annual'
   );
-  const [extraSeats, setExtraSeats] = useState<number>(0);
+  const [extraSeats, setExtraSeats] = useState<number>(() =>
+    computeInitialClientExtraSeats(tenant.max_employees, initialTier || null, activeAddonSeats)
+  );
   const [extraSeatUnitPrice, setExtraSeatUnitPrice] = useState<number>(
     extraSeatPrice(plan === 'monthly' ? 'monthly' : plan === 'semi_annual' ? 'semi_annual' : 'annual')
+  );
+  const [isUnlimited, setIsUnlimited] = useState<boolean>(
+    tenant.max_employees === null || tenant.max_employees === undefined
   );
   const [maxEmployees, setMaxEmployees] = useState<string>(
     tenant.max_employees !== null && tenant.max_employees !== undefined
       ? String(tenant.max_employees)
-      : ''
+      : '100'
   );
   const [expiresAt, setExpiresAt] = useState(
     tenant.subscription_expires_at
-      ? new Date(tenant.subscription_expires_at).toISOString().split('T')[0]
+      ? new Date(tenant.subscription_expires_at).toLocaleDateString('en-CA', {
+          timeZone: 'Africa/Cairo',
+        })
       : ''
   );
   const [contactEmail, setContactEmail] = useState(tenant.contact_email || '');
   const [contactPhone, setContactPhone] = useState(tenant.contact_phone || '');
+
+  const [pendingSeatReduction, setPendingSeatReduction] = useState<{
+    currentLabel: string;
+    nextLabel: string;
+    parsedMax: number;
+  } | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -108,7 +129,8 @@ export default function ClientDetailsModal({
     [seatAddonOrders, mainOrders]
   );
 
-  const activeCycle = plan === 'monthly' ? 'monthly' : plan === 'semi_annual' ? 'semi_annual' : 'annual';
+  const activeCycle =
+    plan === 'monthly' ? 'monthly' : plan === 'semi_annual' ? 'semi_annual' : 'annual';
   const tierPreview =
     planTier !== ''
       ? calculateSubscriptionOrderTotal({
@@ -121,10 +143,17 @@ export default function ClientDetailsModal({
 
   const handleTierChange = (nextTier: PlanTier | '') => {
     setPlanTier(nextTier);
+    setPendingSeatReduction(null);
     if (nextTier !== '') {
-      const cap = seatCap(nextTier);
-      if (cap !== null) {
-        setMaxEmployees(String(cap + extraSeats));
+      const nextMax = computeEffectiveMaxEmployeesForRenewal({
+        tier: nextTier,
+        orderExtraSeats: extraSeats,
+        activeAddonSeats,
+        currentMaxEmployees: isUnlimited ? null : Number(maxEmployees) || tenant.max_employees,
+      });
+      if (nextMax !== null) {
+        setIsUnlimited(false);
+        setMaxEmployees(String(nextMax));
       }
     }
   };
@@ -141,10 +170,17 @@ export default function ClientDetailsModal({
   const handleExtraSeatsChange = (raw: string) => {
     const nextExtra = Math.max(0, Math.floor(Number(raw) || 0));
     setExtraSeats(nextExtra);
+    setPendingSeatReduction(null);
     if (planTier !== '') {
-      const cap = seatCap(planTier);
-      if (cap !== null) {
-        setMaxEmployees(String(cap + nextExtra));
+      const nextMax = computeEffectiveMaxEmployeesForRenewal({
+        tier: planTier,
+        orderExtraSeats: nextExtra,
+        activeAddonSeats,
+        currentMaxEmployees: isUnlimited ? null : Number(maxEmployees) || tenant.max_employees,
+      });
+      if (nextMax !== null) {
+        setIsUnlimited(false);
+        setMaxEmployees(String(nextMax));
       }
     }
   };
@@ -158,16 +194,13 @@ export default function ClientDetailsModal({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitSave = async (parsedMax: number | null) => {
     setSaving(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setPendingSeatReduction(null);
 
     try {
-      const parsedMax =
-        maxEmployees.trim() === '' ? null : Math.max(1, parseInt(maxEmployees, 10) || 1);
-
       await onSaveTenant({
         id: tenant.id,
         name: name.trim(),
@@ -175,7 +208,7 @@ export default function ClientDetailsModal({
         subscription_status: status,
         subscription_plan: plan,
         max_employees: parsedMax,
-        subscription_expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+        subscription_expires_at: expiresAt ? cairoEndOfDayIso(expiresAt) : null,
         contact_email: contactEmail.trim() || null,
         contact_phone: contactPhone.trim() || null,
       });
@@ -189,12 +222,51 @@ export default function ClientDetailsModal({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
       setErrorMsg(
-        msg ||
-          (isRtl ? 'تعذر تحديث إعدادات العميل.' : 'Failed to update workspace settings')
+        msg || (isRtl ? 'تعذر تحديث إعدادات العميل.' : 'Failed to update workspace settings')
       );
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    let parsedMax: number | null = null;
+    if (!isUnlimited) {
+      const trimmed = maxEmployees.trim();
+      const num = parseInt(trimmed, 10);
+      if (!trimmed || Number.isNaN(num) || num < 1) {
+        setErrorMsg(
+          isRtl
+            ? 'يرجى إدخال حد أقصى صالح للمقاعد (1 على الأقل) أو تفعيل خيار "غير محدود".'
+            : 'Please enter a valid max seat count (at least 1) or tick "Unlimited".'
+        );
+        return;
+      }
+      parsedMax = num;
+    }
+
+    const currentMax =
+      tenant.max_employees !== null && tenant.max_employees !== undefined
+        ? tenant.max_employees
+        : null;
+
+    // Never silently lower max_employees (including Unlimited -> finite cap)
+    const wouldLower =
+      parsedMax !== null && (currentMax === null || parsedMax < currentMax);
+
+    if (wouldLower && parsedMax !== null) {
+      setPendingSeatReduction({
+        currentLabel: currentMax === null ? (isRtl ? 'غير محدود' : 'Unlimited') : String(currentMax),
+        nextLabel: String(parsedMax),
+        parsedMax,
+      });
+      return;
+    }
+
+    await commitSave(parsedMax);
   };
 
   return (
@@ -280,6 +352,13 @@ export default function ClientDetailsModal({
             <span className="font-extrabold text-slate-900 dark:text-white text-sm tabular-nums">
               {tenant.user_count ?? 0} / {tenant.max_employees ?? '∞'}
             </span>
+            {activeAddonSeats > 0 && (
+              <span className="text-[10px] text-purple-600 dark:text-purple-400 font-bold block tabular-nums">
+                {isRtl
+                  ? `تشمل +${activeAddonSeats} مقاعد إضافة نشطة`
+                  : `Includes +${activeAddonSeats} active add-on`}
+              </span>
+            )}
           </div>
           <div>
             <span className="text-slate-400 text-[10px] uppercase font-bold block">
@@ -420,7 +499,9 @@ export default function ClientDetailsModal({
                 </span>
                 {tierPreview.maxEmployees !== null && (
                   <span className="font-bold tabular-nums">
-                    {isRtl ? 'حد المقاعد:' : 'Quota:'} {tierPreview.maxEmployees}
+                    {isRtl ? 'حد المقاعد مع الإضافات:' : 'Quota incl. add-ons:'}{' '}
+                    {tierPreview.maxEmployees + activeAddonSeats}
+                    {activeAddonSeats > 0 ? ` (+${activeAddonSeats})` : ''}
                   </span>
                 )}
               </div>
@@ -429,22 +510,49 @@ export default function ClientDetailsModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                {isRtl ? 'الحد الأقصى للمقاعد (Max Seats)' : 'Max Allowed Seats (Quota)'}
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  {isRtl ? 'الحد الأقصى للمقاعد *' : 'Max Allowed Seats *'}
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isUnlimited}
+                    onChange={(e) => {
+                      setIsUnlimited(e.target.checked);
+                      setPendingSeatReduction(null);
+                    }}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>{isRtl ? 'غير محدود' : 'Unlimited'}</span>
+                </label>
+              </div>
               <input
                 type="number"
                 min={1}
-                value={maxEmployees}
-                onChange={(e) => setMaxEmployees(e.target.value)}
-                placeholder={isRtl ? 'غير محدود إذا تُرك فارغاً' : 'Unlimited if blank'}
-                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:border-emerald-500"
+                required={!isUnlimited}
+                disabled={isUnlimited}
+                value={isUnlimited ? '' : maxEmployees}
+                onChange={(e) => {
+                  setMaxEmployees(e.target.value);
+                  setPendingSeatReduction(null);
+                }}
+                placeholder={
+                  isUnlimited
+                    ? isRtl
+                      ? 'غير محدود (مفعّل)'
+                      : 'Unlimited (enabled)'
+                    : isRtl
+                    ? 'أدخل عدد المقاعد'
+                    : 'Enter seat quota'
+                }
+                className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:border-emerald-500 disabled:opacity-60"
               />
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                {isRtl ? 'تاريخ انتهاء الاشتراك' : 'Subscription Expiry Date'}
+                {isRtl ? 'تاريخ انتهاء الاشتراك (بتوقيت القاهرة)' : 'Subscription Expiry Date (Cairo)'}
               </label>
               <input
                 type="date"
@@ -470,6 +578,46 @@ export default function ClientDetailsModal({
               </div>
             </div>
           </div>
+
+          {/* Explicit Bilingual Confirmation Before Lowering Max Seats */}
+          {pendingSeatReduction && (
+            <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-xs space-y-3">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-extrabold">
+                    {isRtl
+                      ? `تأكيد خفض الحد الأقصى للمقاعد من ${pendingSeatReduction.currentLabel} إلى ${pendingSeatReduction.nextLabel}`
+                      : `Confirm lowering max seats from ${pendingSeatReduction.currentLabel} to ${pendingSeatReduction.nextLabel}`}
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    {isRtl
+                      ? 'لا يتم خفض المقاعد أبداً بشكل صامت. هل أنت متأكد من تطبيق هذا الحد الجديد؟'
+                      : 'Max seats are never lowered silently. Confirm that you want to save this lower limit.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingSeatReduction(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
+                >
+                  {isRtl ? 'تراجع' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => commitSave(pendingSeatReduction.parsedMax)}
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {isRtl
+                    ? `نعم، خفض إلى ${pendingSeatReduction.nextLabel}`
+                    : `Yes, lower to ${pendingSeatReduction.nextLabel}`}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

@@ -435,6 +435,34 @@ async function readBoundedHtml(response: Response, maxBytes: number): Promise<st
 }
 
 /**
+ * Extracts coordinates from a validated Google Maps redirect/final URL:
+ * accepts `!3d..!4d..`, `@lat,lng`, and explicit dropped-pin query params `q=lat,lng` / `ll=lat,lng`.
+ * NEVER called on page HTML.
+ */
+function extractFinalUrlCoordinates(url: URL): { lat: number; lng: number } | null {
+  const urlStr = url.toString();
+  const pathCoords = extractUrlOnlyCoordinates(urlStr);
+  if (pathCoords) return pathCoords;
+
+  for (const paramKey of ['q', 'll']) {
+    const rawVal = url.searchParams.get(paramKey);
+    if (!rawVal) continue;
+    const match = rawVal
+      .trim()
+      .match(/^(?:loc:)?([-+]?\d{1,3}\.\d+)\s*,\s*([-+]?\d{1,3}\.\d+)$/i);
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (isValidCoordinatePair(lat, lng)) {
+        return { lat, lng };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Extracts coordinates strictly from `<meta property="og:url" ...>` using `@lat,lng`
  * or `!3d..!4d..`. Whole-page HTML scanning is intentionally forbidden because Google
  * Maps embeds the server IP's default viewport (e.g. Virginia, USA on Vercel) in page scripts.
@@ -568,8 +596,8 @@ export async function resolveMapsCoordinates(
       // Re-validate every redirect hop against scheme, port, IP-literal, and host allowlist rules
       currentUrl = validateMapsUrl(resolvedNext.toString());
 
-      // If the validated redirect URL already embeds @lat,lng or !3d..!4d.., return immediately
-      const hopCoords = extractUrlOnlyCoordinates(currentUrl.toString());
+      // If the validated redirect URL embeds @lat,lng, !3d..!4d.., or explicit ?q=/?ll= coords, return immediately
+      const hopCoords = extractFinalUrlCoordinates(currentUrl);
       if (hopCoords) {
         return {
           lat: hopCoords.lat,
@@ -582,7 +610,7 @@ export async function resolveMapsCoordinates(
     }
 
     const finalUrlStr = currentUrl.toString();
-    const urlCoords = extractUrlOnlyCoordinates(finalUrlStr);
+    const urlCoords = extractFinalUrlCoordinates(currentUrl);
     if (urlCoords) {
       await response.body?.cancel().catch(() => undefined);
       return {
