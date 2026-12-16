@@ -30,6 +30,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { useTenantSettings } from '@/lib/context/SettingsContext';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import Link from 'next/link';
 import TenantSeatStatusCard from '@/components/common/TenantSeatStatusCard';
@@ -95,6 +96,7 @@ export default function SettingsHubPage() {
   const router = useRouter();
   const supabase = createClient();
   const { isRtl } = useLanguage();
+  const { refreshSettings } = useTenantSettings();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -224,7 +226,16 @@ export default function SettingsHubPage() {
         tabParam === 'toggles' ||
         tabParam === 'branding'
       ) {
-        setActiveTab(tabParam as any);
+        setActiveTab(
+          tabParam as
+            | 'schedule'
+            | 'shifts'
+            | 'overtime'
+            | 'geofence'
+            | 'lateness'
+            | 'toggles'
+            | 'branding'
+        );
       }
     }
 
@@ -664,6 +675,8 @@ export default function SettingsHubPage() {
           },
         });
       }
+
+      await refreshSettings();
 
       setMsg({
         text: isRtl ? 'تم حفظ إعدادات وسياسات الشركة بنجاح!' : 'Company policies and rules saved successfully!',
@@ -1973,6 +1986,8 @@ export default function SettingsHubPage() {
                                 .update({ logo_url: filePath })
                                 .eq('tenant_id', currentUser.tenant_id);
 
+                              await refreshSettings();
+
                               setMsg({ text: isRtl ? 'تم رفع وحفظ الشعار بنجاح!' : 'Logo uploaded and saved successfully!', error: false });
                             } catch (err: unknown) {
                               const errTxt = err instanceof Error ? err.message : 'Logo upload failed';
@@ -1992,6 +2007,7 @@ export default function SettingsHubPage() {
                             if (currentUser?.tenant_id) {
                               await supabase.from('tenants').update({ logo_url: null }).eq('id', currentUser.tenant_id);
                               await supabase.from('tenant_settings').update({ logo_url: null }).eq('tenant_id', currentUser.tenant_id);
+                              await refreshSettings();
                             }
                             setMsg({ text: isRtl ? 'تمت إزالة الشعار بنجاح.' : 'Logo removed successfully.', error: false });
                           }}

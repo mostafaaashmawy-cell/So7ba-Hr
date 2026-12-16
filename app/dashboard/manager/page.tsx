@@ -10,8 +10,10 @@ import {
   AttendanceRecord,
   LeavePermissionRecord,
   KpiEntryRecord,
+  AdvanceRecord,
 } from '@/lib/types/database';
 import TeamRequestsApprovalCenter from '@/components/manager/TeamRequestsApprovalCenter';
+import TeamAdvanceApprovalCenter from '@/components/manager/TeamAdvanceApprovalCenter';
 import HomeTaskAnalytics from '@/components/dashboard/HomeTaskAnalytics';
 import ManagerActionCards from '@/components/manager/ManagerActionCards';
 import { getCairoDateString } from '@/lib/utils/dateUtils';
@@ -61,14 +63,17 @@ export default async function ManagerDashboardPage() {
     manager.tenant_name = tenantData.name;
   }
 
-  // Fetch Tenant Settings to check approval workflow
+  // Fetch Tenant Settings to check approval workflow & advance module policies
   const { data: tenantSettings } = await supabase
     .from('tenant_settings')
-    .select('leave_approval_mode')
+    .select(
+      'leave_approval_mode, enable_advances, max_advance_percentage, advance_eligibility_day, max_monthly_tenant_advance_budget'
+    )
     .eq('tenant_id', manager.tenant_id)
     .maybeSingle();
 
   const isHierarchicalApproval = tenantSettings?.leave_approval_mode === 'hierarchical';
+  const isAdvancesEnabled = tenantSettings?.enable_advances !== false;
 
   // Fetch Team Members assigned to manager
   const teamQuery = supabase.from('users').select('*');
@@ -78,6 +83,21 @@ export default async function ManagerDashboardPage() {
   const { data: teamMembers } = await teamQuery;
 
   const teamIds = (teamMembers || []).map((m) => m.id);
+  const directReportIds = (teamMembers || [])
+    .filter((m) => m.id !== targetUserId && (manager.role === 'super_admin' || m.manager_id === targetUserId))
+    .map((m) => m.id);
+
+  // Fetch Salary Advance Requests of direct reports (select only display-safe user columns)
+  const { data: advanceRecords } = isAdvancesEnabled
+    ? await supabase
+        .from('advances')
+        .select(
+          'id, tenant_id, user_id, amount, month, status, notes, reviewed_by, reviewed_at, rejection_reason, created_at, user:users!user_id(id, full_name, full_name_ar, full_name_en, job_title)'
+        )
+        .eq('tenant_id', manager.tenant_id)
+        .in('user_id', directReportIds.length > 0 ? directReportIds : ['00000000-0000-0000-0000-000000000000'])
+        .order('created_at', { ascending: false })
+    : { data: [] as AdvanceRecord[] };
 
   // Auto-close any stale attendance sessions for manager's tenant
   try {
@@ -154,6 +174,17 @@ export default async function ManagerDashboardPage() {
             currentUserId={targetUserId}
             currentUserRole={manager.role === 'super_admin' ? 'super_admin' : 'manager'}
             tenantId={manager.tenant_id}
+          />
+        )}
+
+        {/* Team Salary Advances Approval Center (Direct Reports) */}
+        {isAdvancesEnabled && (
+          <TeamAdvanceApprovalCenter
+            initialAdvances={(advanceRecords as unknown as AdvanceRecord[]) || []}
+            teamMembers={(teamMembers as UserProfile[]) || []}
+            currentUserId={targetUserId}
+            currentUserRole={manager.role === 'super_admin' ? 'super_admin' : 'manager'}
+            tenantSettings={tenantSettings}
           />
         )}
 

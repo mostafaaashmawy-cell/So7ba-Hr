@@ -347,6 +347,9 @@ export interface AdvanceRecord {
   month: string;
   status: 'pending' | 'approved' | 'rejected';
   notes?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  rejection_reason?: string | null;
   created_at?: string;
   user?: UserProfile;
 }
