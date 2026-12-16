@@ -90,6 +90,13 @@ export async function resolveEmployeeDocumentUrl(
     return /^https?:\/\//i.test(stored.trim()) ? stored.trim() : null;
   }
 
+  // Legacy root-level objects in `employee-documents` (without a `<tenant_id>/...` folder)
+  // can never satisfy the tenant-folder RLS policies. Skip `createSignedUrl` to avoid
+  // futile 400 requests and console noise.
+  if (!path.includes('/')) {
+    return null;
+  }
+
   const { data, error } = await supabase.storage
     .from(EMPLOYEE_DOCUMENTS_BUCKET)
     .createSignedUrl(path, expiresIn);

@@ -54,7 +54,15 @@ export async function updateSession(request: NextRequest) {
   const isMarketingPage = publicMarketingRoutes.some(
     (route) => request.nextUrl.pathname === route || request.nextUrl.pathname.startsWith(`${route}/`)
   );
-  const isAuthPage = request.nextUrl.pathname.startsWith('/login');
+  const isAuthPage =
+    request.nextUrl.pathname === '/login' ||
+    request.nextUrl.pathname.startsWith('/login/') ||
+    request.nextUrl.pathname === '/forgot-password' ||
+    request.nextUrl.pathname.startsWith('/forgot-password/') ||
+    request.nextUrl.pathname === '/reset-password' ||
+    request.nextUrl.pathname.startsWith('/reset-password/') ||
+    request.nextUrl.pathname === '/auth/callback' ||
+    request.nextUrl.pathname.startsWith('/auth/callback/');
   const isOnboardingPage = request.nextUrl.pathname.startsWith('/onboarding');
   const isApiRoute = request.nextUrl.pathname.startsWith('/api/');
   const isPublicAsset = 

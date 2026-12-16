@@ -33,6 +33,11 @@ import {
   formatDate,
   getPayrollCycleForMonth,
 } from '@/lib/utils/dateUtils';
+import {
+  assertNoPayrollQueryError,
+  computePayrollAbsence,
+  fetchApprovedLeaveDates,
+} from '@/lib/utils/payrollLeaves';
 
 interface PayslipSummary {
   employee: UserProfile;
@@ -77,6 +82,7 @@ export default function PayslipsPage() {
     new Date().toISOString().substring(0, 7) // 'YYYY-MM'
   );
   const [payslip, setPayslip] = useState<PayslipSummary | null>(null);
+  const [compileError, setCompileError] = useState<string | null>(null);
 
   // Load User & Tenant Employees
   useEffect(() => {
@@ -152,11 +158,20 @@ export default function PayslipsPage() {
         const endStr = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
 
         // Cycle calculation based on payroll cycle start day
-        const { data: tenantSettings } = await supabase
+        setCompileError(null);
+        const tenantId = currentUser!.tenant_id;
+        if (!tenantId) {
+          throw new Error(
+            isRtl ? 'لم يتم العثور على معرّف الشركة للحساب الحالي.' : 'No company assigned to current user.'
+          );
+        }
+
+        const { data: tenantSettings, error: settingsErr } = await supabase
           .from('tenant_settings')
           .select('*')
-          .eq('tenant_id', currentUser!.tenant_id)
+          .eq('tenant_id', tenantId)
           .maybeSingle();
+        assertNoPayrollQueryError(settingsErr, 'company settings', 'إعدادات الشركة', isRtl);
 
         const settings: TenantSettings | null =
           (tenantSettings as TenantSettings) || globalSettings;
@@ -166,13 +181,14 @@ export default function PayslipsPage() {
         const cyclePeriod = `${formatDate(cycleInfo.startStr)} - ${formatDate(cycleInfo.endStr)}`;
 
         // Check if an official approved payroll record already exists in database
-        const { data: savedRecord } = await supabase
+        const { data: savedRecord, error: savedErr } = await supabase
           .from('payroll_records')
           .select('*')
-          .eq('tenant_id', currentUser!.tenant_id)
+          .eq('tenant_id', tenantId)
           .eq('user_id', emp.id)
           .eq('month', selectedMonth)
           .maybeSingle();
+        assertNoPayrollQueryError(savedErr, 'saved payroll voucher', 'قسيمة الراتب المحفوظة', isRtl);
 
         if (savedRecord?.details && typeof savedRecord.details === 'object') {
           const d = savedRecord.details as Partial<PayslipSummary> & {
@@ -225,14 +241,15 @@ export default function PayslipsPage() {
         // 1. Sales & Commissions
         let commissions = 0;
         if (settings?.enable_commissions !== false) {
-          const { data: sales } = await supabase
+          const { data: sales, error: salesErr } = await supabase
             .from('sales_logs')
             .select('amount')
-            .eq('tenant_id', currentUser!.tenant_id)
+            .eq('tenant_id', tenantId)
             .eq('user_id', emp.id)
             .eq('status', 'approved')
             .gte('date', startStr)
             .lte('date', endStr);
+          assertNoPayrollQueryError(salesErr, 'sales commissions', 'سجل المبيعات والعمولات', isRtl);
 
           const totalSales = sales
             ? sales.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0)
@@ -244,13 +261,14 @@ export default function PayslipsPage() {
         // 2. Financial Adjustments (Bonuses & Penalties)
         let bonuses = 0;
         let penalties = 0;
-        const { data: adjustments } = await supabase
+        const { data: adjustments, error: adjErr } = await supabase
           .from('financial_adjustments')
           .select('amount, type, status')
-          .eq('tenant_id', currentUser!.tenant_id)
+          .eq('tenant_id', tenantId)
           .eq('user_id', emp.id)
           .gte('month', startStr)
           .lte('month', endStr);
+        assertNoPayrollQueryError(adjErr, 'financial adjustments', 'المكافآت والجزاءات المالية', isRtl);
 
         if (adjustments) {
           adjustments.forEach((a) => {
@@ -268,13 +286,14 @@ export default function PayslipsPage() {
         // 3. Approved Advances
         let advances = 0;
         if (settings?.enable_advances !== false) {
-          const { data: advs } = await supabase
+          const { data: advs, error: advErr } = await supabase
             .from('advances')
             .select('amount, status')
-            .eq('tenant_id', currentUser!.tenant_id)
+            .eq('tenant_id', tenantId)
             .eq('user_id', emp.id)
             .eq('month', startStr)
             .eq('status', 'approved');
+          assertNoPayrollQueryError(advErr, 'salary advances', 'السلف المعتمدة', isRtl);
 
           if (advs) {
             advances = advs.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0);
@@ -306,13 +325,14 @@ export default function PayslipsPage() {
         const hourlyRate = dailyRate > 0 && requiredHours > 0 ? dailyRate / requiredHours : 0;
 
         // 5. Attendance & Shift Lateness Deductions
-        const { data: checkins } = await supabase
+        const { data: checkins, error: attErr } = await supabase
           .from('attendance')
           .select('*')
-          .eq('tenant_id', currentUser!.tenant_id)
+          .eq('tenant_id', tenantId)
           .eq('user_id', emp.id)
           .gte('date', startStr)
           .lte('date', endStr);
+        assertNoPayrollQueryError(attErr, 'attendance records', 'سجلات الحضور والانصراف', isRtl);
 
         let latenessDeductions = 0;
         let totalLateMinutes = 0;
@@ -384,28 +404,25 @@ export default function PayslipsPage() {
         const lateDaysCount = lateDetailsList.length;
         latenessDeductions = Math.round(latenessDeductions);
 
-        // 4b. Fetch Approved Leaves & Compute Absence
-        const { data: approvedLeaves } = await supabase
-          .from('leaves')
-          .select('start_date, end_date, type')
-          .eq('tenant_id', currentUser!.tenant_id)
-          .eq('user_id', emp.id)
-          .eq('status', 'approved')
-          .lte('start_date', endStr)
-          .gte('end_date', startStr);
+        // 4b. Fetch Approved Single-Day Leaves from `leaves_permissions` & Compute Absence
+        const { paidExcusedDates } = await fetchApprovedLeaveDates(supabase, {
+          tenantId,
+          userId: emp.id,
+          startStr,
+          endStr,
+          isRtl,
+        });
 
         const todayCairoStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-        const evalEndDate = endStr < todayCairoStr ? endStr : todayCairoStr;
 
-        const scheduledWorkDays: string[] = (
+        const scheduledWorkDays: string[] =
           emp.custom_schedule_enabled && emp.custom_work_days && emp.custom_work_days.length > 0
             ? emp.custom_work_days
             : emp.shift?.work_days && emp.shift.work_days.length > 0
-            ? emp.shift.work_days
-            : settings?.work_days && settings.work_days.length > 0
-            ? settings.work_days
-            : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']
-        );
+              ? emp.shift.work_days
+              : settings?.work_days && settings.work_days.length > 0
+                ? settings.work_days
+                : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 
         const attendedDatesSet = new Set<string>();
         if (checkins) {
@@ -417,39 +434,17 @@ export default function PayslipsPage() {
           });
         }
 
-        const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-        const absentDatesList: string[] = [];
-
-        const [startYear, startMonthNum, startDayNum] = startStr.split('-').map(Number);
-        const [evalYear, evalMonthNum, evalDayNum] = evalEndDate.split('-').map(Number);
-        const curDate = new Date(startYear, startMonthNum - 1, startDayNum);
-        const stopDate = new Date(evalYear, evalMonthNum - 1, evalDayNum);
-
-        while (curDate <= stopDate) {
-          const y2 = curDate.getFullYear();
-          const m2 = String(curDate.getMonth() + 1).padStart(2, '0');
-          const d2 = String(curDate.getDate()).padStart(2, '0');
-          const dateIsoStr = `${y2}-${m2}-${d2}`;
-          const dayName = dayNames[curDate.getDay()];
-
-          const isEmployed = (!emp.hire_date || emp.hire_date <= dateIsoStr) &&
-                             (!emp.contract_end_date || emp.contract_end_date >= dateIsoStr);
-          const isWorkDay = scheduledWorkDays.includes(dayName);
-
-          if (isEmployed && isWorkDay) {
-            const hasLeave = approvedLeaves?.some((l) => l.start_date <= dateIsoStr && dateIsoStr <= l.end_date);
-            const hasAttended = attendedDatesSet.has(dateIsoStr);
-
-            if (!hasLeave && !hasAttended) {
-              absentDatesList.push(dateIsoStr);
-            }
-          }
-
-          curDate.setDate(curDate.getDate() + 1);
-        }
-
-        const absentDaysCount = absentDatesList.length;
-        const absenceDeductions = Math.round(absentDaysCount * dailyRate);
+        const { absentDatesList, absentDaysCount, absenceDeductions } = computePayrollAbsence({
+          startStr,
+          endStr,
+          todayCairoStr,
+          scheduledWorkDays,
+          attendedDatesSet,
+          paidExcusedDates,
+          hireDate: emp.hire_date,
+          contractEndDate: emp.contract_end_date,
+          dailyRate,
+        });
 
         // 5. Insurances
         const socialInsurance = Number(emp.social_insurance ?? 0);
@@ -523,6 +518,14 @@ export default function PayslipsPage() {
         });
       } catch (err) {
         console.error('Payslip compile error:', err);
+        setPayslip(null);
+        setCompileError(
+          err instanceof Error
+            ? err.message
+            : isRtl
+              ? 'حدث خطأ أثناء تجميع بيانات قسيمة الراتب. يرجى إعادة المحاولة.'
+              : 'Failed to load payroll inputs for this payslip. Please try again.'
+        );
       } finally {
         setLoading(false);
       }
@@ -626,6 +629,13 @@ export default function PayslipsPage() {
           {/* ═══════════════════════════════════════════════════════════════ */}
           {/* DIGITAL OFFICIAL PAYSLIP VOUCHER CARD (PRINT READY)             */}
           {/* ═══════════════════════════════════════════════════════════════ */}
+          {compileError && (
+            <div className="print:hidden p-4 rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300 text-xs font-bold flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>{compileError}</span>
+            </div>
+          )}
+
           {loading ? (
             <div className="cleariq-card p-12 text-center text-slate-400 font-bold animate-pulse">
               {isRtl ? 'جاري تجميع وتدقيق قسيمة الراتب...' : 'Compiling official payslip data...'}
