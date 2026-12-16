@@ -496,7 +496,7 @@ export default function PayrollPage() {
       if (settings?.enable_commissions !== false) {
         const { data: sales, error: salesErr } = await supabase
           .from('sales_logs')
-          .select('amount, commission_rate, commission_earned')
+          .select('amount')
           .eq('tenant_id', currentUser.tenant_id)
           .eq('user_id', emp.id)
           .eq('status', 'approved')
