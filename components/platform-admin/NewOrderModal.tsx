@@ -20,8 +20,10 @@ import {
   PlanTier,
   calculateSeatAddonTotal,
   calculateSubscriptionOrderTotal,
+  computeEffectiveMaxEmployeesForRenewal,
   computeMaxEmployeesAfterAddon,
   extraSeatPrice,
+  getActiveSeatAddonSeats,
   getCairoDateOnly,
   isPlanTier,
   seatCap,
@@ -105,6 +107,8 @@ export default function NewOrderModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Tracks an already-inserted pending seat_addon row if apply_seat_addon_order failed, so retry never creates duplicates
+  const [pendingAddonOrderId, setPendingAddonOrderId] = useState<string | null>(null);
 
   const selectedTenant = useMemo(
     () => tenants.find((t) => t.id === selectedTenantId) ?? null,
@@ -177,6 +181,7 @@ export default function NewOrderModal({
   const handleModeSwitch = (nextKind: OrderKind) => {
     setOrderKind(nextKind);
     setErrorMessage(null);
+    setPendingAddonOrderId(null);
     if (nextKind === 'seat_addon') {
       const seats = Math.max(1, extraSeats || 5);
       setExtraSeats(seats);
@@ -325,6 +330,7 @@ export default function NewOrderModal({
 
       await onCreateOrder(
         {
+          id: orderKind === 'seat_addon' && pendingAddonOrderId ? pendingAddonOrderId : undefined,
           order_number: generatedOrderNum,
           tenant_id: selectedTenantId && selectedTenantId !== 'new' ? selectedTenantId : null,
           company_name: customCompanyName.trim(),
@@ -349,8 +355,19 @@ export default function NewOrderModal({
         orderKind === 'subscription' && autoExtend && selectedTenantId !== 'new' && !!selectedTenantId
       );
 
+      setPendingAddonOrderId(null);
       onClose();
     } catch (err: unknown) {
+      const pendingId =
+        err &&
+        typeof err === 'object' &&
+        'pendingOrderId' in err &&
+        typeof (err as { pendingOrderId?: unknown }).pendingOrderId === 'string'
+          ? (err as { pendingOrderId: string }).pendingOrderId
+          : null;
+      if (pendingId) {
+        setPendingAddonOrderId(pendingId);
+      }
       const msg = err instanceof Error ? err.message : '';
       setErrorMessage(
         msg ||
@@ -362,9 +379,27 @@ export default function NewOrderModal({
   };
 
   const baseCap = seatCap(planTier);
-  const currentMaxSeats = selectedTenant?.max_employees ?? null;
+  const currentMaxSeats =
+    selectedTenant && selectedTenant.max_employees !== undefined
+      ? selectedTenant.max_employees
+      : undefined;
+  const activeAddonSeatsForClient = useMemo(
+    () =>
+      selectedTenant
+        ? getActiveSeatAddonSeats(selectedTenant.id, selectedTenant.name, orders)
+        : 0,
+    [selectedTenant, orders]
+  );
+  const effectiveSubscriptionSeats = computeEffectiveMaxEmployeesForRenewal({
+    tier: planTier,
+    orderExtraSeats: extraSeats,
+    activeAddonSeats: activeAddonSeatsForClient,
+    currentMaxEmployees: selectedTenant ? currentMaxSeats : undefined,
+  });
   const projectedMaxAfterAddon =
-    currentMaxSeats !== null ? computeMaxEmployeesAfterAddon(currentMaxSeats, extraSeats) : null;
+    selectedTenant !== null
+      ? computeMaxEmployeesAfterAddon(selectedTenant.max_employees ?? null, extraSeats)
+      : null;
 
   return (
     <div
@@ -619,12 +654,30 @@ export default function NewOrderModal({
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-slate-700">
                   <span className="font-bold text-slate-700 dark:text-slate-200">
-                    {isRtl ? 'الإجمالي المحسوب / حد المقاعد:' : 'Calculated total / Seat cap:'}
+                    {isRtl ? 'الإجمالي / المقاعد الفعلية بعد التحديث:' : 'Calculated total / Resulting seats:'}
                   </span>
                   <span className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
                     {subscriptionCalc.total.toLocaleString()} {isRtl ? 'ج.م' : 'EGP'} •{' '}
-                    {subscriptionCalc.maxEmployees !== null
-                      ? `${subscriptionCalc.maxEmployees} (${baseCap}+${extraSeats})`
+                    {selectedTenant && selectedTenant.max_employees === null
+                      ? isRtl
+                        ? 'غير محدود (يبقى غير محدود)'
+                        : 'Unlimited (preserved)'
+                      : effectiveSubscriptionSeats !== null
+                      ? `${effectiveSubscriptionSeats}${
+                          selectedTenant &&
+                          typeof selectedTenant.max_employees === 'number' &&
+                          baseCap !== null &&
+                          effectiveSubscriptionSeats === selectedTenant.max_employees &&
+                          selectedTenant.max_employees > baseCap + extraSeats + activeAddonSeatsForClient
+                            ? isRtl
+                              ? ' (الحد الحالي محفوظ)'
+                              : ' (current kept)'
+                            : baseCap !== null
+                            ? activeAddonSeatsForClient > 0
+                              ? ` (${baseCap}+${extraSeats}+${activeAddonSeatsForClient} ${isRtl ? 'إضافة' : 'add-on'})`
+                              : ` (${baseCap}+${extraSeats})`
+                            : ''
+                        }`
                       : isRtl
                       ? 'مخصص'
                       : 'Custom'}
@@ -748,7 +801,11 @@ export default function NewOrderModal({
                       {isRtl ? 'حد المقاعد بعد التفعيل (عند الدفع):' : 'Seat cap once Paid:'}
                     </span>
                     <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
-                      {currentMaxSeats ?? 0} → {projectedMaxAfterAddon ?? extraSeats}
+                      {selectedTenant.max_employees === null
+                        ? isRtl
+                          ? 'غير محدود → غير محدود'
+                          : 'Unlimited → Unlimited'
+                        : `${selectedTenant.max_employees ?? 0} → ${projectedMaxAfterAddon ?? extraSeats}`}
                     </span>
                   </div>
                 )}
@@ -927,7 +984,11 @@ export default function NewOrderModal({
               {submitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               <span>
                 {orderKind === 'seat_addon'
-                  ? isRtl
+                  ? pendingAddonOrderId
+                    ? isRtl
+                      ? 'إعادة محاولة تفعيل الإضافة المحفوظة'
+                      : 'Retry Applying Saved Add-On'
+                    : isRtl
                     ? 'حفظ إضافة المقاعد'
                     : 'Save Seat Add-On'
                   : isRtl

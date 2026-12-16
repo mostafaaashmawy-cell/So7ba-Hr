@@ -986,6 +986,7 @@ BEGIN
         o.order_kind,
         o.extra_seats,
         o.payment_status,
+        o.expires_at,
         o.applied_at
       INTO v_order
     FROM public.subscription_orders AS o
@@ -1041,6 +1042,15 @@ BEGIN
             'seats_added', 0,
             'applied_at', v_order.applied_at
         );
+    END IF;
+
+    -- Reject applying a seat add-on whose end date has already passed (Africa/Cairo calendar date)
+    IF v_order.expires_at IS NOT NULL
+       AND v_order.expires_at < (v_now AT TIME ZONE 'Africa/Cairo')::date
+    THEN
+        RAISE EXCEPTION 'Cannot apply an expired seat add-on (ended %). Update the end date or create a new add-on order. / لا يمكن تفعيل إضافة مقاعد منتهية الصلاحية (انتهت في %). يرجى تحديث تاريخ الانتهاء أو إنشاء طلب جديد.',
+            v_order.expires_at, v_order.expires_at
+            USING ERRCODE = '22023';
     END IF;
 
     -- Preserve NULL (unlimited); otherwise atomically increment max_employees

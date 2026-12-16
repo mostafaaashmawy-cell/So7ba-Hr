@@ -19,8 +19,8 @@ import {
   PlanTier,
   cairoEndOfDayIso,
   calculateSubscriptionOrderTotal,
-  computeEffectiveMaxEmployeesForRenewal,
   computeInitialClientExtraSeats,
+  computeTierSeatTarget,
   extraSeatPrice,
   getActiveSeatAddonSeats,
   getBillingCycleLabel,
@@ -145,7 +145,7 @@ export default function ClientDetailsModal({
     setPlanTier(nextTier);
     setPendingSeatReduction(null);
     if (nextTier !== '') {
-      const nextMax = computeEffectiveMaxEmployeesForRenewal({
+      const nextMax = computeTierSeatTarget({
         tier: nextTier,
         orderExtraSeats: extraSeats,
         activeAddonSeats,
@@ -172,7 +172,7 @@ export default function ClientDetailsModal({
     setExtraSeats(nextExtra);
     setPendingSeatReduction(null);
     if (planTier !== '') {
-      const nextMax = computeEffectiveMaxEmployeesForRenewal({
+      const nextMax = computeTierSeatTarget({
         tier: planTier,
         orderExtraSeats: nextExtra,
         activeAddonSeats,

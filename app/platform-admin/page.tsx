@@ -286,55 +286,90 @@ export default function PlatformAdminPage() {
       Boolean(orderData.tenant_id) &&
       Number(orderData.extra_seats || 0) > 0;
 
-    // 1. Insert Order (for paid seat_addon, insert pending first so the atomic RPC marks it paid + raises seats together)
-    const { data: insertedOrder, error: orderErr } = await supabase
-      .from('subscription_orders')
-      .insert({
-        order_number: orderData.order_number,
-        tenant_id: orderData.tenant_id || null,
-        company_name: orderData.company_name,
-        admin_email: orderData.admin_email || null,
-        admin_phone: orderData.admin_phone || null,
-        order_kind: kind,
-        parent_order_id: kind === 'seat_addon' ? orderData.parent_order_id || null : null,
-        plan_tier: orderData.plan_tier ?? null,
-        plan_type: orderData.plan_type || 'annual',
-        billing_cycle: orderData.billing_cycle || orderData.plan_type || 'annual',
-        extra_seats:
-          orderData.extra_seats !== undefined && orderData.extra_seats !== null
-            ? Number(orderData.extra_seats)
-            : null,
-        extra_seat_unit_price:
-          orderData.extra_seat_unit_price !== undefined && orderData.extra_seat_unit_price !== null
-            ? Number(orderData.extra_seat_unit_price)
-            : null,
-        amount: orderData.amount || 0,
-        currency: 'EGP',
-        payment_method: orderData.payment_method || 'bank_transfer',
-        payment_status: wantsPaidAddon ? 'pending' : orderData.payment_status || 'paid',
-        payment_reference: orderData.payment_reference || null,
-        invoice_date: orderData.invoice_date,
-        starts_at: orderData.starts_at || null,
-        expires_at: orderData.expires_at || null,
-        notes: orderData.notes || null,
-      })
-      .select()
-      .single();
+    // 1. Insert Order — OR reuse an existing pending seat_addon row on retry (never create duplicates)
+    let targetOrderId: string | null = null;
+    if (kind === 'seat_addon' && orderData.id) {
+      const { error: updatePendingErr } = await supabase
+        .from('subscription_orders')
+        .update({
+          tenant_id: orderData.tenant_id || null,
+          company_name: orderData.company_name,
+          parent_order_id: orderData.parent_order_id || null,
+          extra_seats:
+            orderData.extra_seats !== undefined && orderData.extra_seats !== null
+              ? Number(orderData.extra_seats)
+              : null,
+          extra_seat_unit_price:
+            orderData.extra_seat_unit_price !== undefined &&
+            orderData.extra_seat_unit_price !== null
+              ? Number(orderData.extra_seat_unit_price)
+              : null,
+          amount: orderData.amount || 0,
+          payment_method: orderData.payment_method || 'bank_transfer',
+          payment_reference: orderData.payment_reference || null,
+          invoice_date: orderData.invoice_date,
+          starts_at: orderData.starts_at || null,
+          expires_at: orderData.expires_at || null,
+          notes: orderData.notes || null,
+        })
+        .eq('id', orderData.id)
+        .is('applied_at', null);
+      if (updatePendingErr) throw updatePendingErr;
+      targetOrderId = orderData.id;
+    } else {
+      const { data: insertedOrder, error: orderErr } = await supabase
+        .from('subscription_orders')
+        .insert({
+          order_number: orderData.order_number,
+          tenant_id: orderData.tenant_id || null,
+          company_name: orderData.company_name,
+          admin_email: orderData.admin_email || null,
+          admin_phone: orderData.admin_phone || null,
+          order_kind: kind,
+          parent_order_id: kind === 'seat_addon' ? orderData.parent_order_id || null : null,
+          plan_tier: orderData.plan_tier ?? null,
+          plan_type: orderData.plan_type || 'annual',
+          billing_cycle: orderData.billing_cycle || orderData.plan_type || 'annual',
+          extra_seats:
+            orderData.extra_seats !== undefined && orderData.extra_seats !== null
+              ? Number(orderData.extra_seats)
+              : null,
+          extra_seat_unit_price:
+            orderData.extra_seat_unit_price !== undefined &&
+            orderData.extra_seat_unit_price !== null
+              ? Number(orderData.extra_seat_unit_price)
+              : null,
+          amount: orderData.amount || 0,
+          currency: 'EGP',
+          payment_method: orderData.payment_method || 'bank_transfer',
+          payment_status: wantsPaidAddon ? 'pending' : orderData.payment_status || 'paid',
+          payment_reference: orderData.payment_reference || null,
+          invoice_date: orderData.invoice_date,
+          starts_at: orderData.starts_at || null,
+          expires_at: orderData.expires_at || null,
+          notes: orderData.notes || null,
+        })
+        .select()
+        .single();
 
-    if (orderErr) throw orderErr;
+      if (orderErr) throw orderErr;
+      targetOrderId = insertedOrder?.id ?? null;
+    }
 
     // 2a. Seat Add-On: atomically mark Paid & raise tenants.max_employees via SECURITY DEFINER RPC
-    if (wantsPaidAddon && insertedOrder?.id) {
+    if (wantsPaidAddon && targetOrderId) {
       const { error: applyErr } = await supabase.rpc('apply_seat_addon_order', {
-        p_order_id: insertedOrder.id,
+        p_order_id: targetOrderId,
       });
       if (applyErr) {
         await loadPlatformData();
-        throw new Error(
+        const retryableErr = new Error(
           isRtl
             ? `تم حفظ الطلب كمعلّق ولكن تعذر إضافة المقاعد: ${applyErr.message}`
             : `Order saved as pending, but failed to apply extra seats: ${applyErr.message}`
-        );
+        ) as Error & { pendingOrderId?: string };
+        retryableErr.pendingOrderId = targetOrderId;
+        throw retryableErr;
       }
     }
 
@@ -375,13 +410,14 @@ export default function PlatformAdminPage() {
         if (isPlanTier(orderData.plan_tier)) {
           tenantUpdate.plan_tier = orderData.plan_tier;
           const activeAddonSeats = getActiveSeatAddonSeats(tenant.id, tenant.name, orders);
+          // Owner invariant: renewal NEVER lowers seats automatically and preserves NULL (unlimited)
           const effectiveMax = computeEffectiveMaxEmployeesForRenewal({
             tier: orderData.plan_tier,
             orderExtraSeats: orderData.extra_seats,
             activeAddonSeats,
-            currentMaxEmployees: tenant.max_employees,
+            currentMaxEmployees: tenant.max_employees ?? null,
           });
-          if (effectiveMax !== null) {
+          if (effectiveMax !== null && tenant.max_employees !== null) {
             tenantUpdate.max_employees = effectiveMax;
           }
         }
@@ -427,6 +463,7 @@ export default function PlatformAdminPage() {
 
   const handleApplyActivationPlan = async (params: {
     tenantId: string;
+    updateTenant: boolean;
     planTier: PendingPlanApplication['targetPlanTier'];
     billingCycle: PendingPlanApplication['targetCycle'];
     maxEmployees: number | null;
@@ -434,18 +471,20 @@ export default function PlatformAdminPage() {
     startsAt: string;
     expiresAt: string;
   }) => {
-    const { error: tenantErr } = await supabase
-      .from('tenants')
-      .update({
-        plan_tier: params.planTier,
-        subscription_plan: params.billingCycle,
-        max_employees: params.maxEmployees,
-        subscription_status: 'active',
-        subscription_expires_at: cairoEndOfDayIso(params.expiresAt),
-      })
-      .eq('id', params.tenantId);
+    if (params.updateTenant) {
+      const { error: tenantErr } = await supabase
+        .from('tenants')
+        .update({
+          plan_tier: params.planTier,
+          subscription_plan: params.billingCycle,
+          max_employees: params.maxEmployees,
+          subscription_status: 'active',
+          subscription_expires_at: cairoEndOfDayIso(params.expiresAt),
+        })
+        .eq('id', params.tenantId);
 
-    if (tenantErr) throw tenantErr;
+      if (tenantErr) throw tenantErr;
+    }
 
     if (params.mirrorOrderId) {
       const { error: orderLinkErr } = await supabase
@@ -648,7 +687,13 @@ export default function PlatformAdminPage() {
                     onClick={() => setSelectedPendingPlan(app)}
                     className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition-all"
                   >
-                    {isRtl ? 'تطبيق الباقة' : 'Apply plan'}
+                    {app.tenantNeedsPlan
+                      ? isRtl
+                        ? 'تطبيق الباقة'
+                        : 'Apply plan'
+                      : isRtl
+                      ? 'ربط الفاتورة'
+                      : 'Link order'}
                   </button>
                 </div>
               ))}

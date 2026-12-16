@@ -305,10 +305,12 @@ export function getActiveSeatAddonSeats(
 }
 
 /**
- * Computes the effective max_employees when renewing a subscription or changing tier,
- * preserving active paid seat add-ons and never dropping legacy tenant quotas.
+ * Computes the raw tier seat target (`seatCap(tier) + orderExtraSeats + activeAddonSeats`)
+ * for manual tier editing in ClientDetailsModal, where saving a lower quota requires an
+ * explicit bilingual confirmation from the platform owner.
+ * Returns `currentMaxEmployees ?? null` when `tier` is null/legacy or Business (custom).
  */
-export function computeEffectiveMaxEmployeesForRenewal(params: {
+export function computeTierSeatTarget(params: {
   tier: PlanTier | null | undefined;
   orderExtraSeats?: number | null;
   activeAddonSeats?: number | null;
@@ -326,6 +328,49 @@ export function computeEffectiveMaxEmployeesForRenewal(params: {
   const mainExtra = Math.max(0, Math.floor(Number(orderExtraSeats) || 0));
   const addonSeats = Math.max(0, Math.floor(Number(activeAddonSeats) || 0));
   return cap + mainExtra + addonSeats;
+}
+
+/**
+ * Computes the effective `max_employees` on renewal / auto-extend of a paid main subscription.
+ *
+ * Owner invariant: renewal NEVER lowers seats automatically:
+ * - If `currentMaxEmployees === null` (unlimited), returns `null` (stays unlimited).
+ * - If `tier` is null/legacy or Business (no fixed cap), returns `currentMaxEmployees ?? null`.
+ * - Otherwise returns `Math.max(currentMaxEmployees, seatCap(tier) + orderExtraSeats + activeAddonSeats)`
+ *   (or the computed cap when `currentMaxEmployees === undefined`, e.g. brand-new client).
+ *
+ * Lowering seats is only permitted through ClientDetailsModal (or ApplyActivationPlanModal)
+ * after an explicit bilingual confirmation naming the current and new seat counts.
+ */
+export function computeEffectiveMaxEmployeesForRenewal(params: {
+  tier: PlanTier | null | undefined;
+  orderExtraSeats?: number | null;
+  activeAddonSeats?: number | null;
+  currentMaxEmployees?: number | null;
+}): number | null {
+  const { tier, orderExtraSeats, activeAddonSeats, currentMaxEmployees } = params;
+
+  // Explicitly unlimited tenant (NULL): renewal never imposes a finite cap automatically
+  if (currentMaxEmployees === null) {
+    return null;
+  }
+
+  const candidate = computeTierSeatTarget({
+    tier,
+    orderExtraSeats,
+    activeAddonSeats,
+    currentMaxEmployees,
+  });
+
+  if (candidate === null) {
+    return currentMaxEmployees ?? null;
+  }
+
+  if (typeof currentMaxEmployees === 'number' && Number.isFinite(currentMaxEmployees)) {
+    return Math.max(Math.floor(currentMaxEmployees), candidate);
+  }
+
+  return candidate;
 }
 
 /**
@@ -410,6 +455,8 @@ export interface PendingPlanApplication<
   invitation: TInv;
   tenant: TTenant;
   mirrorOrder: TOrder | null;
+  tenantNeedsPlan: boolean;
+  orderNeedsLink: boolean;
   targetPlanTier: PlanTier;
   targetCycle: NewOrderBillingCycle;
   extraSeats: number;
@@ -417,6 +464,56 @@ export interface PendingPlanApplication<
   targetMaxEmployees: number | null;
   startsAt: string;
   expiresAt: string;
+}
+
+export interface ApplyPlanExecutionPlan {
+  shouldUpdateTenant: boolean;
+  shouldLinkOrder: boolean;
+  proposedMaxEmployees: number | null;
+  /** True when applying would lower max_employees below current (or turn Unlimited into a finite cap). */
+  wouldLowerSeats: boolean;
+}
+
+/**
+ * Computes what "Apply plan" is allowed to write for a claimed activation:
+ * - If the tenant ALREADY has a `plan_tier`, only links the unlinked mirror order (never overwrites
+ *   tier, seats, or expiry).
+ * - If the tenant still has `plan_tier === null`, computes the proposed `max_employees` and flags
+ *   `wouldLowerSeats` whenever it would lower the tenant's current quota or turn NULL (unlimited)
+ *   into a number so the UI MUST require explicit bilingual confirmation before saving.
+ */
+export function computeApplyPlanExecution(
+  app: Pick<
+    PendingPlanApplication,
+    'tenant' | 'tenantNeedsPlan' | 'orderNeedsLink' | 'targetMaxEmployees'
+  >,
+  manualBusinessMax?: number | null
+): ApplyPlanExecutionPlan {
+  if (!app.tenantNeedsPlan) {
+    return {
+      shouldUpdateTenant: false,
+      shouldLinkOrder: app.orderNeedsLink,
+      proposedMaxEmployees: app.tenant.max_employees ?? null,
+      wouldLowerSeats: false,
+    };
+  }
+
+  const proposedMax =
+    manualBusinessMax !== undefined ? manualBusinessMax : app.targetMaxEmployees;
+  const currentMax =
+    app.tenant.max_employees === null || app.tenant.max_employees === undefined
+      ? null
+      : app.tenant.max_employees;
+
+  const wouldLowerSeats =
+    proposedMax !== null && (currentMax === null || proposedMax < currentMax);
+
+  return {
+    shouldUpdateTenant: true,
+    shouldLinkOrder: app.orderNeedsLink,
+    proposedMaxEmployees: proposedMax,
+    wouldLowerSeats,
+  };
 }
 
 function addCalendarMonthsDateOnly(dateStr: string, months: number): string {
@@ -429,6 +526,9 @@ function addCalendarMonthsDateOnly(dateStr: string, months: number): string {
 /**
  * Finds claimed activation invitations whose chosen plan_tier/extra_seats have not yet been
  * applied to the newly created tenant (or whose mirror order is not yet linked to tenant_id).
+ *
+ * Security / integrity rule: matches ONLY by `invitation.used_by === tenant.super_admin.id`.
+ * Never falls back to matching by company name alone (which could target an unrelated older client).
  */
 export function findPendingPlanApplications<
   TTenant extends TenantLikeForApply,
@@ -445,12 +545,9 @@ export function findPendingPlanApplications<
   for (const inv of invitations) {
     if (!inv.is_used) continue;
     if (!isPlanTier(inv.plan_tier)) continue;
+    if (!inv.used_by) continue;
 
-    const matchedTenant =
-      (inv.used_by ? tenants.find((t) => t.super_admin?.id === inv.used_by) : undefined) ??
-      tenants.find(
-        (t) => t.name.toLowerCase().trim() === inv.company_name.toLowerCase().trim()
-      );
+    const matchedTenant = tenants.find((t) => t.super_admin?.id === inv.used_by);
     if (!matchedTenant) continue;
 
     const mirrorOrder = orders.find((o) => o.invitation_id === inv.id) ?? null;
@@ -472,6 +569,8 @@ export function findPendingPlanApplications<
       invitation: inv,
       tenant: matchedTenant,
       mirrorOrder,
+      tenantNeedsPlan,
+      orderNeedsLink,
       targetPlanTier: inv.plan_tier,
       targetCycle,
       extraSeats,

@@ -11,11 +11,13 @@ import {
   calculateSeatAddonTotal,
   calculateSubscriptionOrderTotal,
   cairoEndOfDayIso,
+  computeApplyPlanExecution,
   computeEffectiveMaxEmployeesForRenewal,
   computeInitialClientExtraSeats,
   computeMaxEmployeesAfterAddon,
   computeOrderPeriodMonths,
   computePlatformMrr,
+  computeTierSeatTarget,
   evaluateSubscriptionStanding,
   extraSeatPrice,
   findPendingPlanApplications,
@@ -224,7 +226,7 @@ runCase('renewal & tier change preserve active paid add-on seats, manual extra s
   assert.equal(initialExtra, 5);
   // Changing tier Starter -> Scale (100) keeps both 5 manual extra + 8 active add-on = 113
   assert.equal(
-    computeEffectiveMaxEmployeesForRenewal({
+    computeTierSeatTarget({
       tier: 'scale',
       orderExtraSeats: initialExtra,
       activeAddonSeats,
@@ -243,6 +245,179 @@ runCase('renewal & tier change preserve active paid add-on seats, manual extra s
     }),
     200
   );
+});
+
+runCase('renewal NEVER lowers seats automatically: legacy quota, manual extra seats, expired add-on, unlimited, and upward bump', () => {
+  // 1. Legacy tenant with quota=80 renewed onto Growth (cap 50) -> stays 80
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'growth',
+      orderExtraSeats: 0,
+      activeAddonSeats: 0,
+      currentMaxEmployees: 80,
+    }),
+    80
+  );
+
+  // 2. Starter tenant (cap 15) with manual extra seats (max=20) renewed as Starter (0 extra on order) -> stays 20
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'starter',
+      orderExtraSeats: 0,
+      activeAddonSeats: 0,
+      currentMaxEmployees: 20,
+    }),
+    20
+  );
+
+  // 3. Renewal after a +10 add-on expired (current max=25, activeAddonSeats=0) -> stays 25 (alert handles expired add-on)
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'starter',
+      orderExtraSeats: 0,
+      activeAddonSeats: 0,
+      currentMaxEmployees: 25,
+    }),
+    25
+  );
+
+  // 4. Unlimited tenant (max_employees = null) renewed onto Growth (cap 50) -> stays null (unlimited)
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'growth',
+      orderExtraSeats: 0,
+      activeAddonSeats: 0,
+      currentMaxEmployees: null,
+    }),
+    null
+  );
+
+  // 5. Renewal whose order adds extra seats ABOVE current value (current=20, Starter 15 + 10 extra = 25) -> goes UP to 25
+  assert.equal(
+    computeEffectiveMaxEmployeesForRenewal({
+      tier: 'starter',
+      orderExtraSeats: 10,
+      activeAddonSeats: 0,
+      currentMaxEmployees: 20,
+    }),
+    25
+  );
+});
+
+runCase('Apply plan re-apply never overwrites existing tier/seats, flags seat lowering, and never matches by company name alone', () => {
+  const tenants = [
+    {
+      id: 't-already-configured',
+      name: 'Configured Co',
+      plan_tier: 'scale',
+      max_employees: 120,
+      super_admin: { id: 'u-configured' },
+    },
+    {
+      id: 't-older-same-name',
+      name: 'Duplicate Name Co',
+      plan_tier: null,
+      max_employees: 80,
+      super_admin: { id: 'u-older-admin' },
+    },
+    {
+      id: 't-new-starter',
+      name: 'Fresh Starter Co',
+      plan_tier: null,
+      max_employees: 50, // default from claim_activation_token
+      super_admin: { id: 'u-fresh-starter' },
+    },
+  ];
+
+  const invitations = [
+    // Re-apply case: tenant already has plan_tier='scale' (max 120), only mirror order is unlinked
+    {
+      id: 'inv-configured',
+      company_name: 'Configured Co',
+      is_used: true,
+      used_by: 'u-configured',
+      used_at: '2026-12-01T10:00:00Z',
+      plan_type: 'annual',
+      plan_tier: 'starter',
+      extra_seats: 0,
+    },
+    // Same-name collision: used_by does NOT match older tenant's super_admin -> MUST NOT match by name alone
+    {
+      id: 'inv-collision',
+      company_name: 'Duplicate Name Co',
+      is_used: true,
+      used_by: 'u-different-person',
+      used_at: '2026-12-05T10:00:00Z',
+      plan_type: 'annual',
+      plan_tier: 'starter',
+      extra_seats: 0,
+    },
+    // Same-name with null used_by -> MUST NOT match by name alone
+    {
+      id: 'inv-no-used-by',
+      company_name: 'Duplicate Name Co',
+      is_used: true,
+      used_by: null,
+      used_at: '2026-12-05T10:00:00Z',
+      plan_type: 'annual',
+      plan_tier: 'starter',
+      extra_seats: 0,
+    },
+    // Fresh Starter activation: matched by used_by, default max=50 -> target=15 (requires lowering confirmation)
+    {
+      id: 'inv-fresh',
+      company_name: 'Fresh Starter Co',
+      is_used: true,
+      used_by: 'u-fresh-starter',
+      used_at: '2026-12-12T10:00:00Z',
+      plan_type: 'annual',
+      plan_tier: 'starter',
+      extra_seats: 0,
+    },
+  ];
+
+  const orders = [
+    {
+      id: 'ord-configured',
+      order_number: 'ORD-CONF',
+      invitation_id: 'inv-configured',
+      tenant_id: null,
+      company_name: 'Configured Co',
+      amount: 6000,
+    },
+    {
+      id: 'ord-fresh',
+      order_number: 'ORD-FRESH',
+      invitation_id: 'inv-fresh',
+      tenant_id: null,
+      company_name: 'Fresh Starter Co',
+      amount: 6000,
+    },
+  ];
+
+  const pending = findPendingPlanApplications(tenants, invitations, orders);
+  // Only 2 matched strictly by used_by (inv-collision and inv-no-used-by MUST NOT match Duplicate Name Co)
+  assert.equal(pending.length, 2);
+  assert.equal(pending.some((p) => p.tenant.id === 't-older-same-name'), false);
+
+  // Re-apply on already-configured tenant: ONLY links order, does NOT overwrite tier/seats/expiry
+  const reapply = pending.find((p) => p.tenant.id === 't-already-configured');
+  assert.ok(reapply);
+  assert.equal(reapply.tenantNeedsPlan, false);
+  assert.equal(reapply.orderNeedsLink, true);
+  const reapplyExec = computeApplyPlanExecution(reapply);
+  assert.equal(reapplyExec.shouldUpdateTenant, false);
+  assert.equal(reapplyExec.shouldLinkOrder, true);
+  assert.equal(reapplyExec.wouldLowerSeats, false);
+
+  // Fresh Starter tenant (default 50 -> 15): flags wouldLowerSeats so modal asks bilingual confirmation
+  const fresh = pending.find((p) => p.tenant.id === 't-new-starter');
+  assert.ok(fresh);
+  assert.equal(fresh.tenantNeedsPlan, true);
+  const freshExec = computeApplyPlanExecution(fresh);
+  assert.equal(freshExec.shouldUpdateTenant, true);
+  assert.equal(freshExec.proposedMaxEmployees, 15);
+  assert.equal(freshExec.wouldLowerSeats, true);
 });
 
 runCase('cairoEndOfDayIso computes end-of-day in Africa/Cairo across winter (UTC+2) and DST (UTC+3)', () => {

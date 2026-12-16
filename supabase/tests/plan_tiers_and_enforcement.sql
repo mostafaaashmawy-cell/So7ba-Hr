@@ -32,9 +32,10 @@ DECLARE
     v_admin_expired  UUID := 'd3333333-3333-3333-3333-333333333331';
     v_admin_susp     UUID := 'd4444444-4444-4444-4444-444444444441';
     v_platform_admin UUID := 'd5555555-5555-5555-5555-555555555551';
-    v_main_order_id  UUID := 'e1111111-1111-1111-1111-111111111111';
-    v_addon_cap_id   UUID := 'e2222222-2222-2222-2222-222222222222';
-    v_addon_unlim_id UUID := 'e3333333-3333-3333-3333-333333333333';
+    v_main_order_id   UUID := 'e1111111-1111-1111-1111-111111111111';
+    v_addon_cap_id    UUID := 'e2222222-2222-2222-2222-222222222222';
+    v_addon_unlim_id  UUID := 'e3333333-3333-3333-3333-333333333333';
+    v_addon_exp_id    UUID := 'e4444444-4444-4444-4444-444444444444';
 BEGIN
     -- 1. Create test tenants:
     --    a) starter tenant at cap=2 (healthy)
@@ -72,6 +73,10 @@ BEGIN
         (
             v_addon_unlim_id, 'TEST-ADDON-UNLIM-001', v_tenant_unlim, 'Unlimited Test Co', 'annual', 'annual', 'business',
             'seat_addon', NULL, 10, 350, 3500, 'pending', CURRENT_DATE, CURRENT_DATE + 365
+        ),
+        (
+            v_addon_exp_id, 'TEST-ADDON-EXP-001', v_tenant_cap, 'Cap Test Co', 'annual', 'annual', 'starter',
+            'seat_addon', v_main_order_id, 4, 400, 1600, 'pending', CURRENT_DATE - 30, CURRENT_DATE - 2
         );
 
     -- Verify invalid order_kind is rejected by CHECK constraint
@@ -367,6 +372,26 @@ BEGIN
         INSERT INTO plan_assert_failures VALUES (
             'apply_addon_unlimited_preserved',
             format('Unlimited tenant lost NULL max_employees: res=%s max=%s', v_res3, v_max)
+        );
+    END IF;
+
+    -- Already-expired pending seat_addon MUST be rejected with 22023 (no seat change, stays pending)
+    BEGIN
+        PERFORM public.apply_seat_addon_order('e4444444-4444-4444-4444-444444444444'::uuid);
+        INSERT INTO plan_assert_failures VALUES ('apply_expired_addon_rejected', 'Expired seat add-on was applied');
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLSTATE <> '22023' THEN
+            INSERT INTO plan_assert_failures VALUES ('apply_expired_addon_rejected', SQLSTATE || ' ' || SQLERRM);
+        END IF;
+    END;
+
+    SELECT max_employees INTO v_max FROM public.tenants WHERE id = 'c1111111-1111-1111-1111-111111111111'::uuid;
+    SELECT payment_status, applied_at INTO v_status, v_app
+    FROM public.subscription_orders WHERE id = 'e4444444-4444-4444-4444-444444444444'::uuid;
+    IF v_max IS DISTINCT FROM 5 OR v_status IS DISTINCT FROM 'pending' OR v_app IS NOT NULL THEN
+        INSERT INTO plan_assert_failures VALUES (
+            'apply_expired_addon_no_side_effects',
+            format('Expired add-on mutated state: max=%s status=%s applied_at=%s', v_max, v_status, v_app)
         );
     END IF;
 END $$;
