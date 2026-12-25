@@ -73,7 +73,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               </div>
             </div>
 
-            <div className="text-left sm:text-right space-y-1">
+            <div className="text-start sm:text-end space-y-1">
               <span className="text-2xl font-black text-slate-950 dark:text-white font-mono block">
                 {order.order_number}
               </span>
@@ -119,7 +119,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               )}
             </div>
 
-            <div className="space-y-1 sm:text-right">
+            <div className="space-y-1 sm:text-end">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
                 Payment Channel & Transaction
               </span>
@@ -139,13 +139,13 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
 
           {/* Line Items Table */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-white font-bold uppercase text-[10px]">
                 <tr>
                   <th className="py-3 px-4">Item & Description</th>
                   <th className="py-3 px-4 text-center">Plan Tier</th>
                   <th className="py-3 px-4 text-center">Qty</th>
-                  <th className="py-3 px-4 text-right">Amount (EGP)</th>
+                  <th className="py-3 px-4 text-end">Amount (EGP)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -164,17 +164,17 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
                   <td className="py-4 px-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
                     1 Workspace
                   </td>
-                  <td className="py-4 px-4 text-right font-black text-slate-950 dark:text-white font-sans text-sm">
+                  <td className="py-4 px-4 text-end font-black text-slate-950 dark:text-white font-sans text-sm">
                     {Number(order.amount).toLocaleString()} EGP
                   </td>
                 </tr>
               </tbody>
               <tfoot className="bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800">
                 <tr>
-                  <td colSpan={3} className="py-3 px-4 text-right font-extrabold text-slate-700 dark:text-slate-300">
+                  <td colSpan={3} className="py-3 px-4 text-end font-extrabold text-slate-700 dark:text-slate-300">
                     Total Contract Value:
                   </td>
-                  <td className="py-3 px-4 text-right font-black text-slate-950 dark:text-white text-base font-sans">
+                  <td className="py-3 px-4 text-end font-black text-slate-950 dark:text-white text-base font-sans">
                     {Number(order.amount).toLocaleString()} EGP
                   </td>
                 </tr>
@@ -199,7 +199,7 @@ export default function InvoiceModal({ order, onClose }: InvoiceModalProps) {
               <p className="text-[11px]">System generated commercial billing invoice. Authorized platform seal.</p>
             </div>
 
-            <div className="text-right">
+            <div className="text-end">
               <span className="text-[11px] font-mono text-slate-400">
                 Generated: {new Date().toLocaleDateString()}
               </span>

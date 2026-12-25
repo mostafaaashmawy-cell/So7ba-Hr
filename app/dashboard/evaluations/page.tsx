@@ -260,8 +260,13 @@ export default function EvaluationsPage() {
     } catch (err: unknown) {
       console.error('Evaluation submit error:', err);
       const errorMsg =
-        (err as any)?.message ||
-        (err instanceof Error ? err.message : isRtl ? 'فشل حفظ تقييم الموظف' : 'Evaluation submission failed');
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : isRtl
+              ? 'فشل حفظ تقييم الموظف'
+              : 'Evaluation submission failed';
       setMsg({ text: errorMsg, error: true });
     } finally {
       setSubmitting(false);
@@ -300,7 +305,7 @@ export default function EvaluationsPage() {
             />
           </button>
         ))}
-        <span className="text-xs font-extrabold text-amber-600 dark:text-amber-400 ml-1 font-sans">
+        <span className="text-xs font-extrabold text-amber-600 dark:text-amber-400 ms-1 font-sans">
           {value}/5
         </span>
       </div>
@@ -326,7 +331,7 @@ export default function EvaluationsPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-400 text-xs font-bold">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 me-2" />
         Loading evaluations...
       </div>
     );
@@ -529,13 +534,13 @@ export default function EvaluationsPage() {
               <div className="flex items-center gap-2">
                 {isPrivileged && (
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2.5" />
                     <input
                       type="text"
                       placeholder={isRtl ? 'بحث بالاسم...' : 'Search employee...'}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl pl-8 pr-3 py-1.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:outline-none w-36 sm:w-44"
+                      className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl ps-8 pe-3 py-1.5 text-xs font-semibold text-slate-950 dark:text-slate-100 focus:outline-none w-36 sm:w-44"
                     />
                   </div>
                 )}
@@ -553,7 +558,7 @@ export default function EvaluationsPage() {
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-              <table className="w-full text-left text-xs font-sans">
+              <table className="w-full text-start text-xs font-sans">
                 <thead className="bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-slate-200 uppercase text-[10px] tracking-wider font-extrabold">
                   <tr>
                     <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الموظف' : 'Employee'}</th>

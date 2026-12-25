@@ -199,7 +199,7 @@ export default function HomeTaskAnalytics() {
                   </div>
                 </div>
 
-                <div className="text-right">
+                <div className="text-end">
                   <span className="text-xs font-extrabold font-sans text-slate-950 dark:text-white">
                     {emp.completionRate}%
                   </span>

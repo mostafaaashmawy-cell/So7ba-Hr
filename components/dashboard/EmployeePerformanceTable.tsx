@@ -61,19 +61,19 @@ export default function EmployeePerformanceTable({ employees }: EmployeePerforma
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-start border-collapse text-xs">
           <thead className="bg-slate-100 dark:bg-slate-800/80">
             <tr className="border-b border-slate-200 dark:border-slate-700 text-slate-950 dark:text-slate-100 text-[11px] font-semibold uppercase tracking-wider">
-              <th className="py-3 pl-2">{isRtl ? 'الموظف' : 'Name'}</th>
+              <th className="py-3 ps-2">{isRtl ? 'الموظف' : 'Name'}</th>
               <th className="py-3">{isRtl ? 'المسمى الوظيفي' : 'Designation'}</th>
               <th className="py-3 text-center">{isRtl ? 'مستوى الأداء' : 'Performance'}</th>
-              <th className="py-3 pr-2 text-right">{isRtl ? 'الإجراء' : 'Action'}</th>
+              <th className="py-3 pe-2 text-end">{isRtl ? 'الإجراء' : 'Action'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {sampleList.map((emp, idx) => (
               <tr key={emp.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                <td className="py-3.5 pl-2">
+                <td className="py-3.5 ps-2">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 text-blue-700 font-bold text-xs flex items-center justify-center border border-blue-200/60 shrink-0 font-sans">
                       {emp.full_name ? emp.full_name.charAt(0).toUpperCase() : 'E'}
@@ -97,7 +97,7 @@ export default function EmployeePerformanceTable({ employees }: EmployeePerforma
                   {getPerformanceBadge(idx, emp.role)}
                 </td>
 
-                <td className="py-3.5 pr-2 text-right">
+                <td className="py-3.5 pe-2 text-end">
                   <Link
                     href="/dashboard/evaluations"
                     className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 inline-block transition-colors"

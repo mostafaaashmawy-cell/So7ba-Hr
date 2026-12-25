@@ -307,7 +307,7 @@ export default function AdvanceRequestModal({
               <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 {isRtl ? 'سجل طلبات السلف السابقة' : 'My Advance Requests History'}
               </h4>
-              <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-40 overflow-y-auto pe-1">
                 {history.map((item) => (
                   <div
                     key={item.id}

@@ -251,13 +251,13 @@ export default function DepartmentsPage() {
 
         {/* Search Bar */}
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-3" />
           <input
             type="text"
             placeholder={isRtl ? 'بحث في الأقسام...' : 'Search departments...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 dark:text-white"
+            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-9 pe-3.5 py-2.5 text-xs font-semibold text-slate-950 dark:text-white"
           />
         </div>
 

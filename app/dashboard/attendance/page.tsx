@@ -315,13 +315,13 @@ export default function AttendanceMonitorPage() {
               {isRtl ? 'بحث باسم الموظف' : 'Search Employee'}
             </label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-3" />
               <input
                 type="text"
                 placeholder={isRtl ? 'ابحث بالاسم...' : 'Search by name...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl ps-9 pe-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white"
               />
             </div>
           </div>
@@ -330,7 +330,7 @@ export default function AttendanceMonitorPage() {
         {/* Data Grid */}
         <div className="cleariq-card overflow-hidden cleariq-card-hover">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                   <th className="py-3 px-4">{isRtl ? 'الموظف' : 'Employee'}</th>

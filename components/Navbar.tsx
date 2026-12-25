@@ -181,7 +181,7 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
   return (
     <>
       <header
-        className="fixed top-0 left-0 right-0 z-50 lg:sticky lg:top-0 backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 py-2.5 transition-colors shadow-xs"
+        className="fixed top-0 start-0 end-0 z-50 lg:sticky lg:top-0 backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 py-2.5 transition-colors shadow-xs"
       >
         <div className="flex items-center justify-between gap-3">
           {/* Left: Sidebar toggle + Brand */}
@@ -204,11 +204,11 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
 
             {/* Search (desktop) */}
             <div className="hidden xl:flex items-center relative w-52">
-              <Search className="w-3.5 h-3.5 absolute left-3" style={{ color: 'var(--text-muted)' }} />
+              <Search className="w-3.5 h-3.5 absolute start-3" style={{ color: 'var(--text-muted)' }} />
               <input
                 type="search"
                 placeholder={isRtl ? 'بحث سريع...' : 'Search HumAi...'}
-                className="w-full rounded-xl border pl-8 pr-3 py-1.5 text-xs transition-all focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                className="w-full rounded-xl border ps-8 pe-3 py-1.5 text-xs transition-all focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 style={{
                   backgroundColor: 'var(--bg-input)',
                   borderColor: 'var(--border)',
@@ -321,7 +321,7 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
                 >
                   <Bell className="w-3.5 h-3.5" />
                   {notifications.length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-emerald-600 text-white rounded-full text-[9px] font-extrabold flex items-center justify-center font-sans">
+                    <span className="absolute -top-1 -end-1 w-4 h-4 bg-emerald-600 text-white rounded-full text-[9px] font-extrabold flex items-center justify-center font-sans">
                       {notifications.length > 9 ? '9+' : notifications.length}
                     </span>
                   )}
@@ -354,7 +354,7 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
                       )}
                     </div>
 
-                    <div className="space-y-2 overflow-y-auto flex-1 pr-0.5">
+                    <div className="space-y-2 overflow-y-auto flex-1 pe-0.5">
                       {notifications.map((n) => (
                         <button
                           key={n.id}
@@ -393,7 +393,7 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
 
             {/* Profile Avatar / Logout */}
             {user ? (
-              <div className="flex items-center gap-2 pl-1">
+              <div className="flex items-center gap-2 ps-1">
                 <div className="hidden lg:flex flex-col items-end">
                   <span className="text-xs font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
                     {user.full_name ?? 'User'}
@@ -435,7 +435,7 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
       {/* Mobile Bottom Navigation Bar (5-Slot Role-Tailored Thumb-Zone) */}
       {user && user.tenant_id && (
         <div
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t h-16 px-2 py-2 flex items-center justify-around backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800 shadow-lg"
+          className="md:hidden fixed bottom-0 start-0 end-0 z-40 border-t h-16 px-2 py-2 flex items-center justify-around backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800 shadow-lg"
         >
           {(() => {
             const roleKey = isSuperAdmin ? 'super_admin' : isManager ? 'manager' : 'employee';

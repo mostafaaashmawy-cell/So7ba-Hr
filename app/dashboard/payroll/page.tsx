@@ -51,7 +51,8 @@ interface FinancialAdjustment {
   amount: number;
   date: string;
   status: 'pending' | 'dept_approved' | 'approved' | 'rejected';
-  notes: string;
+  notes: string | null;
+  month?: string;
   rejection_reason?: string | null;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
@@ -1009,7 +1010,7 @@ export default function PayrollPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-400 text-xs font-bold">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 me-2" />
         Loading payroll engine...
       </div>
     );
@@ -1055,7 +1056,7 @@ export default function PayrollPage() {
                     Official Monthly Payslip Documentation
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <span className="text-xs font-bold text-slate-500 block">
                     {isRtl ? 'شهر الاستحقاق' : 'Payroll Month'}
                   </span>
@@ -1339,7 +1340,7 @@ export default function PayrollPage() {
                           : 'Choose to disburse full commission, defer to next month, or split and carry forward remainder.'}
                       </p>
                     </div>
-                    <div className="text-right">
+                    <div className="text-end">
                       <span className="text-[10px] text-amber-800 dark:text-amber-300 block font-bold">
                         {isRtl ? 'إجمالي العمولة المتاحة' : 'Total Available Commission'}
                       </span>
@@ -1716,7 +1717,7 @@ export default function PayrollPage() {
               </div>
 
               {/* Adjustments & Advances Verification Table */}
-              <div id="advances" className="cleariq-card p-6 cleariq-card-hover space-y-4 max-h-[520px] overflow-y-auto pr-1 scroll-mt-24">
+              <div id="advances" className="cleariq-card p-6 cleariq-card-hover space-y-4 max-h-[520px] overflow-y-auto pe-1 scroll-mt-24">
                 <div>
                   <h3 className="font-extrabold text-sm text-slate-950 dark:text-white">
                     {isRtl ? 'سجل السلف والتعديلات المالية' : 'Adjustments & Advances Ledger'}

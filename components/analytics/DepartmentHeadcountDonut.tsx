@@ -133,7 +133,7 @@ export default function DepartmentHeadcountDonut({ data = DEFAULT_DATA }: Depart
 
       {/* Department Breakdown List */}
       {enrichedData.length > 0 && (
-        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-36 overflow-y-auto pr-1">
+        <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-36 overflow-y-auto pe-1">
           {enrichedData.map((dept, idx) => {
             const pct = totalHeadcount > 0 ? Math.round((dept.count / totalHeadcount) * 100) : 0;
             return (

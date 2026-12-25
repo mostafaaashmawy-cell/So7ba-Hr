@@ -205,13 +205,13 @@ export default function HolidayWorkForm({ teamMembers, currentUserId, isSuperAdm
           </div>
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-slate-200 uppercase text-[10px] tracking-wider font-extrabold">
                 <tr>
                   <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الموظف' : 'Employee'}</th>
                   <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'تاريخ العمل' : 'Working Date'}</th>
                   <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الملاحظات' : 'Notes'}</th>
-                  <th className="px-4 py-3.5 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الإجراءات' : 'Actions'}</th>
+                  <th className="px-4 py-3.5 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الإجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
@@ -226,7 +226,7 @@ export default function HolidayWorkForm({ teamMembers, currentUserId, isSuperAdm
                     <td className="px-4 py-3.5 text-slate-800 dark:text-slate-300 font-medium">
                       {r.notes || '--'}
                     </td>
-                    <td className="px-4 py-3.5 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">
+                    <td className="px-4 py-3.5 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => handleDelete(r.id)}

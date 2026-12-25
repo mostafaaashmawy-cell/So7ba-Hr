@@ -274,7 +274,9 @@ export default function LeavePermissionForm({
                 </label>
                 <select
                   value={leaveSubType}
-                  onChange={(e) => setLeaveSubType(e.target.value as any)}
+                  onChange={(e) =>
+                    setLeaveSubType(e.target.value as 'annual' | 'casual' | 'sick' | 'unpaid')
+                  }
                   className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-purple-500"
                 >
                   <option value="annual">{isRtl ? 'إجازة اعتيادية (Annual)' : 'Annual Leave'}</option>
@@ -362,13 +364,13 @@ export default function LeavePermissionForm({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+              <table className="w-full text-start text-xs text-slate-700 dark:text-slate-300">
                 <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 uppercase text-[10px] tracking-wider">
                   <tr>
-                    <th className="px-4 py-2.5 rounded-l-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('type')}</th>
+                    <th className="px-4 py-2.5 rounded-s-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('type')}</th>
                     <th className="px-4 py-2.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
                     <th className="px-4 py-2.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('permissionDetails')}</th>
-                    <th className="px-4 py-2.5 rounded-r-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('active')}</th>
+                    <th className="px-4 py-2.5 rounded-e-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('active')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">

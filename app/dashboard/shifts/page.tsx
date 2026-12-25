@@ -421,14 +421,14 @@ export default function ShiftsManagementPage() {
         {activeTab === 'swaps' && (
           <div className="cleariq-card overflow-hidden cleariq-card-hover">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="w-full text-start text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                     <th className="py-3 px-4">{isRtl ? 'الموظف الطالب' : 'Requester'}</th>
                     <th className="py-3 px-4">{isRtl ? 'الزميل المطلوب' : 'Target Peer'}</th>
                     <th className="py-3 px-4">{isRtl ? 'تاريخ التبديل' : 'Date'}</th>
                     <th className="py-3 px-4">{isRtl ? 'تبديل الوردية' : 'Shift Swap'}</th>
-                    <th className="py-3 px-4 text-right">{isRtl ? 'الإجراء' : 'Actions'}</th>
+                    <th className="py-3 px-4 text-end">{isRtl ? 'الإجراء' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200 font-sans">
@@ -455,7 +455,7 @@ export default function ShiftsManagementPage() {
                             {r.requester_shift?.name || 'Shift A'} ⇄ {r.target_shift?.name || 'Shift B'}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right">
+                        <td className="py-3.5 px-4 text-end">
                           {r.status === 'pending_admin' ? (
                             <div className="flex items-center justify-end gap-1.5">
                               <button
@@ -596,7 +596,7 @@ export default function ShiftsManagementPage() {
                   </label>
 
                   {isSplit && (
-                    <div className="grid grid-cols-2 gap-3 pl-6">
+                    <div className="grid grid-cols-2 gap-3 ps-6">
                       <div>
                         <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                           {isRtl ? 'بدء الفترة الثانية' : 'Session 2 Start'}

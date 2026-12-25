@@ -7,7 +7,7 @@ import { formatDate, getCairoDateString } from '@/lib/utils/dateUtils';
 import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 
-interface TargetItem {
+export interface TargetItem {
   id: string;
   unit: string;
   target_value: number;
@@ -130,8 +130,13 @@ export default function KpiTrackerWidget({
     } catch (err: unknown) {
       console.error('KPI submission error:', err);
       const errMsg =
-        (err as any)?.message ||
-        (err instanceof Error ? err.message : isRtl ? 'تعذر حفظ المهمة اليومية' : 'Failed to save daily KPI entry');
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : isRtl
+              ? 'تعذر حفظ المهمة اليومية'
+              : 'Failed to save daily KPI entry';
       setMsg({ text: errMsg, error: true });
     } finally {
       setLoading(false);
@@ -154,7 +159,7 @@ export default function KpiTrackerWidget({
           </div>
         </div>
 
-        <div className="text-right">
+        <div className="text-end">
           <span className="text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-wider block">{t('totalLogged')}</span>
           <span className="text-xl font-extrabold text-purple-400">
             {totalAchieved.toLocaleString()}{' '}
@@ -360,13 +365,13 @@ export default function KpiTrackerWidget({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
+            <table className="w-full text-start text-xs text-slate-700 dark:text-slate-300">
               <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 uppercase text-[10px] tracking-wider">
                 <tr>
-                  <th className="px-4 py-2.5 rounded-l-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
+                  <th className="px-4 py-2.5 rounded-s-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
                   <th className="px-4 py-2.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('quantity')}</th>
                   <th className="px-4 py-2.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('unit')}</th>
-                  <th className="px-4 py-2.5 rounded-r-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('notes')}</th>
+                  <th className="px-4 py-2.5 rounded-e-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('notes')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">

@@ -113,9 +113,8 @@ export default function AppSidebar({
       <aside
         className={`
           app-sidebar fixed top-0 bottom-16 lg:bottom-0 z-40
-          flex flex-col border-r
+          flex flex-col border-e start-0
           transition-all duration-300 ease-in-out
-          ${isRtl ? 'right-0 border-l border-r-0' : 'left-0'}
           ${isCollapsed ? 'w-[72px]' : 'w-72'}
           ${isOpen ? 'translate-x-0' : isRtl ? 'translate-x-full lg:translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
@@ -142,7 +141,7 @@ export default function AppSidebar({
           <button
             type="button"
             onClick={onToggleCollapse}
-            className="hidden lg:flex p-1.5 rounded-lg transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0 ml-auto text-slate-500 dark:text-slate-400 cursor-pointer"
+            className="hidden lg:flex p-1.5 rounded-lg transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0 ms-auto text-slate-500 dark:text-slate-400 cursor-pointer"
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {isCollapsed ? <PanelLeft className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
@@ -262,7 +261,7 @@ export default function AppSidebar({
                 {/* Sub-Items List */}
                 {isExpanded && (
                   <div
-                    className="ml-4 pl-2 py-0.5 space-y-0.5 border-l"
+                    className="ms-4 ps-2 py-0.5 space-y-0.5 border-s"
                     style={{ borderColor: 'var(--border)' }}
                   >
                     {section.subItems?.map((sub) => {
@@ -280,7 +279,7 @@ export default function AppSidebar({
                           }}
                           className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] transition-all ${
                             active
-                              ? 'bg-emerald-600 text-white font-semibold shadow-md shadow-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-r-2 dark:border-emerald-400'
+                              ? 'bg-emerald-600 text-white font-semibold shadow-md shadow-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-e-2 dark:border-emerald-400'
                               : 'text-slate-800 dark:text-slate-300 font-medium hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80'
                           }`}
                         >

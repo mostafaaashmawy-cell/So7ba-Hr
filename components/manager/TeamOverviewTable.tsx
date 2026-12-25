@@ -394,15 +394,15 @@ export default function TeamOverviewTable({
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">{isRtl ? 'لا توجد سجلات حضور مطابقة.' : 'No matching attendance logs found.'}</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-800 dark:text-slate-200">
+                <table className="w-full text-start text-xs text-slate-800 dark:text-slate-200">
                   <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 uppercase text-[10px] tracking-wider">
                     <tr>
-                      <th className="px-4 py-3 rounded-l-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
+                      <th className="px-4 py-3 rounded-s-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('checkInTime')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('checkOutTime')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('totalWorked')}</th>
-                      <th className="px-4 py-3 rounded-r-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('coordinates')}</th>
+                      <th className="px-4 py-3 rounded-e-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('coordinates')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-sans">
@@ -442,14 +442,14 @@ export default function TeamOverviewTable({
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">{isRtl ? 'لا توجد طلبات إجازة مطابقة.' : 'No matching requests found.'}</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-800 dark:text-slate-200">
+                <table className="w-full text-start text-xs text-slate-800 dark:text-slate-200">
                   <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 uppercase text-[10px] tracking-wider">
                     <tr>
-                      <th className="px-4 py-3 rounded-l-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
+                      <th className="px-4 py-3 rounded-s-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('type')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('permissionDetails')}</th>
-                      <th className="px-4 py-3 rounded-r-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('active')}</th>
+                      <th className="px-4 py-3 rounded-e-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('active')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -499,14 +499,14 @@ export default function TeamOverviewTable({
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">{isRtl ? 'لا توجد بيانات إنتاجية مطابقة.' : 'No matching KPI records found.'}</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-800 dark:text-slate-200">
+                <table className="w-full text-start text-xs text-slate-800 dark:text-slate-200">
                   <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 uppercase text-[10px] tracking-wider">
                     <tr>
-                      <th className="px-4 py-3 rounded-l-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
+                      <th className="px-4 py-3 rounded-s-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('quantity')}</th>
                       <th className="px-4 py-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('unit')}</th>
-                      <th className="px-4 py-3 rounded-r-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('notes')}</th>
+                      <th className="px-4 py-3 rounded-e-lg dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('notes')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-sans">
@@ -599,7 +599,7 @@ export default function TeamOverviewTable({
                     {isRtl ? 'مستخرج من صحبة HR للرعاية والتنمية' : 'Generated by So7ba HR Portal'}
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
                     {isRtl ? 'فترة التقرير' : 'Report Period'}
                   </span>

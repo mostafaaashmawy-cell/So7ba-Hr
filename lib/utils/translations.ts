@@ -172,6 +172,22 @@ export const translations = {
     verifyingSessionText: "Verifying recovery session...",
     showPasswordAria: "Show password",
     hidePasswordAria: "Hide password",
+
+    // Login
+    loginTitle: "Sign in to HumAi",
+    loginSubtitle: "Enter your company credentials to access your operations dashboard",
+    loginPasswordLabel: "Password",
+    loginEmailPlaceholder: "name@company.com",
+    loginSubmitBtn: "Sign In to Workspace",
+    loginSubmittingBtn: "Authenticating...",
+    loginLoadingText: "Loading authentication...",
+    loginInvalidCredentials: "Invalid email or password",
+    loginEmailNotConfirmed: "Email not confirmed yet. Please wait for activation by your administrator.",
+    loginWorkspaceBanner: "Enterprise Multi-Tenant Isolated Workspace",
+    loginInviteOnlyNotice: "New organization? Company registration is strictly by invitation link. Contact your HR department or HumAi Sales for your activation link.",
+    loginTermsLink: "Terms",
+    loginPrivacyLink: "Privacy Policy",
+    legalAgreeNotice: "By continuing you agree to the Terms and Privacy Policy",
   },
   ar: {
     // Brand & General
@@ -346,5 +362,21 @@ export const translations = {
     verifyingSessionText: "جاري التحقق من جلسة الاستعادة...",
     showPasswordAria: "إظهار كلمة المرور",
     hidePasswordAria: "إخفاء كلمة المرور",
+
+    // Login
+    loginTitle: "تسجيل الدخول إلى HumAi",
+    loginSubtitle: "أدخل بيانات اعتماد شركتك للوصول إلى لوحة العمليات",
+    loginPasswordLabel: "كلمة المرور",
+    loginEmailPlaceholder: "name@company.com",
+    loginSubmitBtn: "تسجيل الدخول إلى مساحة العمل",
+    loginSubmittingBtn: "جاري التحقق...",
+    loginLoadingText: "جاري تحميل صفحة الدخول...",
+    loginInvalidCredentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة",
+    loginEmailNotConfirmed: "البريد الإلكتروني بانتظار التأكيد أو التفعيل من إدارة النظام",
+    loginWorkspaceBanner: "مساحة عمل مؤسسية معزولة متعددة المستأجرين",
+    loginInviteOnlyNotice: "مؤسسة جديدة؟ تسجيل الشركات يتم حصرياً عبر رابط دعوة. تواصل مع قسم الموارد البشرية أو مبيعات HumAi للحصول على رابط التفعيل.",
+    loginTermsLink: "الشروط",
+    loginPrivacyLink: "سياسة الخصوصية",
+    legalAgreeNotice: "بالمتابعة فإنك توافق على الشروط وسياسة الخصوصية",
   }
 };

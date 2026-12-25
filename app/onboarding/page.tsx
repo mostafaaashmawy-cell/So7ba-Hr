@@ -634,7 +634,7 @@ function OnboardingContent() {
   if (checking) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center text-slate-500 dark:text-slate-400 text-xs">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-500 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-500 me-2" />
         {isRtl ? 'جاري التحقق من حالة حساب التفعيل...' : 'Checking profile onboarding status...'}
       </div>
     );
@@ -784,14 +784,14 @@ function OnboardingContent() {
                 {isRtl ? 'الاسم الكامل *' : 'Full Name *'}
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <User className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   required
                   placeholder={isRtl ? 'مثال: مصطفى عشماوي' : 'e.g. Mostafa Ashmawy'}
                   value={adminName}
                   onChange={(e) => setAdminName(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-10 pe-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -801,14 +801,14 @@ function OnboardingContent() {
                 {isRtl ? 'البريد الإلكتروني للعمل *' : 'Work Email *'}
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   required
                   placeholder="admin@company.com"
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-10 pe-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -818,7 +818,7 @@ function OnboardingContent() {
                 {isRtl ? 'كلمة المرور الرئيسية *' : 'Master Password *'}
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
                   required
@@ -826,7 +826,7 @@ function OnboardingContent() {
                   placeholder={isRtl ? '6 خانات على الأقل' : 'Minimum 6 characters'}
                   value={adminPassword}
                   onChange={(e) => setAdminPassword(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-10 pe-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -1180,7 +1180,7 @@ function OnboardingContent() {
               </button>
             </div>
 
-            <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
+            <div className="space-y-4 max-h-96 overflow-y-auto pe-1">
               {branches.map((branch, idx) => (
                 <div
                   key={branch.id || idx}
@@ -1255,7 +1255,7 @@ function OnboardingContent() {
                         className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 font-sans"
                       />
                       {resolvingMapIndex === idx && (
-                        <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] text-blue-500">
+                        <div className="absolute end-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] text-blue-500">
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                           <span className="text-[10px]">{isRtl ? 'جاري الاستخراج...' : 'Resolving...'}</span>
                         </div>
@@ -1661,6 +1661,31 @@ function OnboardingContent() {
             </button>
           )}
         </div>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center leading-relaxed">
+          {isRtl ? (
+            <>
+              بالمتابعة فإنك توافق على{' '}
+              <a href="/terms" className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                الشروط
+              </a>{' '}
+              و
+              <a href="/privacy" className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                سياسة الخصوصية
+              </a>
+            </>
+          ) : (
+            <>
+              By continuing you agree to the{' '}
+              <a href="/terms" className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                Terms
+              </a>{' '}
+              and{' '}
+              <a href="/privacy" className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                Privacy Policy
+              </a>
+            </>
+          )}
+        </p>
       </div>
     </div>
   );
@@ -1671,7 +1696,7 @@ export default function OnboardingPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center text-slate-500 dark:text-slate-400 text-xs">
-          <RefreshCw className="w-5 h-5 animate-spin text-emerald-500 mr-2" />
+          <RefreshCw className="w-5 h-5 animate-spin text-emerald-500 me-2" />
           Loading workspace setup...
         </div>
       }

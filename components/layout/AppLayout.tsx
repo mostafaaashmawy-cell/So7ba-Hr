@@ -4,7 +4,6 @@ import React from 'react';
 import AppSidebar from '@/components/layout/AppSidebar';
 import { UserProfile } from '@/lib/types/database';
 import { useSidebar } from '@/lib/context/SidebarContext';
-import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface AppLayoutProps {
   user: UserProfile | null;
@@ -20,7 +19,6 @@ interface AppLayoutProps {
  */
 export default function AppLayout({ user, children }: AppLayoutProps) {
   const { sidebarOpen, sidebarCollapsed, closeSidebar, toggleCollapse } = useSidebar();
-  const { isRtl } = useLanguage();
 
   return (
     <div className="flex min-h-screen w-full bg-(--bg) overflow-x-clip">
@@ -36,13 +34,7 @@ export default function AppLayout({ user, children }: AppLayoutProps) {
       {/* Main Content Column — Pushed by sidebar on desktop */}
       <div
         className={`flex flex-col flex-1 min-w-0 transition-all duration-300 ${
-          isRtl
-            ? sidebarCollapsed
-              ? 'lg:mr-[72px]'
-              : 'lg:mr-72'
-            : sidebarCollapsed
-            ? 'lg:ml-[72px]'
-            : 'lg:ml-72'
+          sidebarCollapsed ? 'lg:ms-[72px]' : 'lg:ms-72'
         }`}
       >
         {children}

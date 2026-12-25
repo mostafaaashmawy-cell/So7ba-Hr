@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import Navbar from '@/components/Navbar';
-import { UserProfile, LeavePermissionRecord } from '@/lib/types/database';
+import { UserProfile, LeavePermissionRecord, LeavePermissionApprovalStep } from '@/lib/types/database';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import {
   Calendar,
@@ -89,7 +89,7 @@ export default function LeaveApprovalsPage() {
     try {
       const currentItem = leaves.find((l) => l.id === id);
       const existingTrail = Array.isArray(currentItem?.approval_trail) ? currentItem.approval_trail : [];
-      const newStep = {
+      const newStep: LeavePermissionApprovalStep = {
         stage: 'admin_review',
         role: currentUser.role,
         reviewer_id: currentUser.id,
@@ -117,7 +117,7 @@ export default function LeaveApprovalsPage() {
       setLeaves((prev) =>
         prev.map((item) =>
           item.id === id
-            ? { ...item, status: newStatus, approval_trail: updatedTrail as any }
+            ? { ...item, status: newStatus, approval_trail: updatedTrail }
             : item
         )
       );
@@ -168,7 +168,7 @@ export default function LeaveApprovalsPage() {
           ? (isRtl ? 'إجازة مرضية' : 'Sick Leave')
           : (isRtl ? 'إجازة بدون مرتب' : 'Unpaid Leave');
 
-      const newStep = {
+      const newStep: LeavePermissionApprovalStep = {
         stage: 'reclassification',
         role: currentUser.role,
         reviewer_id: currentUser.id,
@@ -194,7 +194,7 @@ export default function LeaveApprovalsPage() {
       setLeaves((prev) =>
         prev.map((item) =>
           item.id === id
-            ? { ...item, leave_sub_type: newSubType, approval_trail: updatedTrail as any }
+            ? { ...item, leave_sub_type: newSubType, approval_trail: updatedTrail }
             : item
         )
       );
@@ -341,13 +341,13 @@ export default function LeaveApprovalsPage() {
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-3" />
             <input
               type="text"
               placeholder={isRtl ? 'بحث بالاسم أو النوع...' : 'Search name or type...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-9 pe-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white"
             />
           </div>
         </div>
@@ -355,7 +355,7 @@ export default function LeaveApprovalsPage() {
         {/* Leaves Table */}
         <div className="cleariq-card overflow-hidden cleariq-card-hover">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                   <th className="py-3 px-4">{isRtl ? 'الموظف' : 'Employee'}</th>
@@ -363,7 +363,7 @@ export default function LeaveApprovalsPage() {
                   <th className="py-3 px-4">{isRtl ? 'تاريخ الطلب' : 'Date'}</th>
                   <th className="py-3 px-4">{isRtl ? 'الفترة / الوقت' : 'Timeframe'}</th>
                   <th className="py-3 px-4">{isRtl ? 'مسار الاعتماد' : 'Approval Trail'}</th>
-                  <th className="py-3 px-4 text-right">{isRtl ? 'الإجراء' : 'Actions'}</th>
+                  <th className="py-3 px-4 text-end">{isRtl ? 'الإجراء' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200 font-sans">
@@ -455,7 +455,7 @@ export default function LeaveApprovalsPage() {
                         </button>
                       </td>
 
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-4 text-end">
                         {l.status === 'pending' ? (
                           <div className="flex items-center justify-end gap-1.5">
                             <button
@@ -542,7 +542,7 @@ export default function LeaveApprovalsPage() {
                       : isRtl ? 'إذن استئذان' : 'Permission'}
                   </span>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <span className="text-slate-400 block">{isRtl ? 'الحالة الحالية:' : 'Current Status:'}</span>
                   <span
                     className={`font-bold px-2 py-0.5 rounded-full text-[10px] border ${
@@ -570,7 +570,7 @@ export default function LeaveApprovalsPage() {
                     <div key={idx} className="relative flex gap-3 text-xs">
                       {/* Timeline line */}
                       {idx !== selectedTrailLeave.approval_trail!.length - 1 && (
-                        <div className="absolute top-5 left-3 bottom-0 w-0.5 bg-slate-200 dark:bg-slate-700" />
+                        <div className="absolute top-5 start-3 bottom-0 w-0.5 bg-slate-200 dark:bg-slate-700" />
                       )}
                       <div className="relative z-10 w-6 h-6 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-600 flex items-center justify-center shrink-0 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                         {idx + 1}
