@@ -343,7 +343,7 @@ export default function RecordOverrideTable({
       <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
         {/* Attendance */}
         {activeTab === 'attendance' && (
-          <table className="w-full text-left text-xs font-sans">
+          <table className="w-full text-start text-xs font-sans">
             <thead className="bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-slate-200 uppercase text-[10px] tracking-wider font-extrabold">
               <tr>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
@@ -374,7 +374,7 @@ export default function RecordOverrideTable({
 
         {/* Leaves */}
         {activeTab === 'leaves' && (
-          <table className="w-full text-left text-xs font-sans">
+          <table className="w-full text-start text-xs font-sans">
             <thead className="bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-slate-200 uppercase text-[10px] tracking-wider font-extrabold">
               <tr>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
@@ -382,7 +382,7 @@ export default function RecordOverrideTable({
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('date')}</th>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('permissionDetails')}</th>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('active')}</th>
-                <th className="px-4 py-3.5 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('actions')}</th>
+                <th className="px-4 py-3.5 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
@@ -404,7 +404,7 @@ export default function RecordOverrideTable({
                     )}
                   </td>
                   <td className="px-4 py-3.5 font-bold text-emerald-700 dark:text-emerald-400">{r.status}</td>
-                  <td className="px-4 py-3.5 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">
+                  <td className="px-4 py-3.5 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => handleDelete('leaves_permissions', r.id)}
@@ -430,7 +430,7 @@ export default function RecordOverrideTable({
 
         {/* KPIs */}
         {activeTab === 'kpis' && (
-          <table className="w-full text-left text-xs font-sans">
+          <table className="w-full text-start text-xs font-sans">
             <thead className="bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-slate-200 uppercase text-[10px] tracking-wider font-extrabold">
               <tr>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('fullName')}</th>
@@ -438,7 +438,7 @@ export default function RecordOverrideTable({
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('quantity')}</th>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('unit')}</th>
                 <th className="px-4 py-3.5 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('notes')}</th>
-                <th className="px-4 py-3.5 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('actions')}</th>
+                <th className="px-4 py-3.5 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{t('actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
@@ -451,7 +451,7 @@ export default function RecordOverrideTable({
                   <td className="px-4 py-3.5 text-slate-700 dark:text-slate-400 italic max-w-xs truncate">
                     {r.notes || '--'}
                   </td>
-                  <td className="px-4 py-3.5 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">
+                  <td className="px-4 py-3.5 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => handleDelete('kpi_entries', r.id)}

@@ -326,7 +326,7 @@ export default function AuditLogsPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-400 text-xs font-bold">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 me-2" />
         Loading administrative audit logs & telemetry...
       </div>
     );
@@ -512,7 +512,7 @@ export default function AuditLogsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
             {/* Search Input */}
             <div className="lg:col-span-2 relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
               <input
                 type="text"
                 placeholder={
@@ -525,7 +525,7 @@ export default function AuditLogsPage() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl ps-9 pe-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
               />
             </div>
 
@@ -620,7 +620,7 @@ export default function AuditLogsPage() {
             ═══════════════════════════════════════════════════════════════ */}
         <div className="cleariq-card overflow-hidden cleariq-card-hover">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                 <tr>
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'التوقيت (القاهرة)' : 'Timestamp'}</th>
@@ -628,7 +628,7 @@ export default function AuditLogsPage() {
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'نوع الإجراء' : 'Action Type'}</th>
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الكيان المتأثر' : 'Target Entity'}</th>
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'ملخص التغيير' : 'Details / Diff'}</th>
-                  <th className="py-3.5 px-4 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'التفاصيل' : 'Inspect'}</th>
+                  <th className="py-3.5 px-4 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'التفاصيل' : 'Inspect'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-sans">
@@ -715,7 +715,7 @@ export default function AuditLogsPage() {
                       </td>
 
                       {/* Inspect Action */}
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-end">
                         <button
                           type="button"
                           onClick={() => setSelectedLog(log)}

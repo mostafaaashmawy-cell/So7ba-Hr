@@ -50,6 +50,8 @@ export async function updateSession(request: NextRequest) {
     '/pricing',
     '/security',
     '/contact',
+    '/terms',
+    '/privacy',
   ];
   const isMarketingPage = publicMarketingRoutes.some(
     (route) => request.nextUrl.pathname === route || request.nextUrl.pathname.startsWith(`${route}/`)

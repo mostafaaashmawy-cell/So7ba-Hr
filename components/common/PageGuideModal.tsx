@@ -298,7 +298,7 @@ export default function PageGuideModal() {
                       {isRtl ? item.headingAr : item.headingEn}
                     </h4>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pl-6">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed ps-6">
                     {isRtl ? item.descAr : item.descEn}
                   </p>
                 </div>

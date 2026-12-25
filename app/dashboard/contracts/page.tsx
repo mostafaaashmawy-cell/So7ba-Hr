@@ -206,7 +206,7 @@ For the Company                         Employee Signature`;
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-500 dark:text-slate-400 text-xs">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-500 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-500 me-2" />
         Loading contracts configurator...
       </div>
     );
@@ -245,7 +245,7 @@ For the Company                         Employee Signature`;
                 <HumAiLogo variant="horizontal" size="lg" showTagline />
                 <p className="text-[10px] text-gray-700 mt-1 font-semibold">Official Employment Documentation</p>
               </div>
-              <div className="text-right text-xs text-slate-600 dark:text-slate-300 font-sans">
+              <div className="text-end text-xs text-slate-600 dark:text-slate-300 font-sans">
                 <span>Date: {new Date().toLocaleDateString()}</span>
               </div>
             </div>

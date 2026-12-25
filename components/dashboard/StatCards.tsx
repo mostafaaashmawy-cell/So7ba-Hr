@@ -126,7 +126,7 @@ export default function StatCards({
           </span>
           <div className="text-2xl sm:text-3xl text-slate-950 dark:text-white font-extrabold tracking-tight font-sans">
             {totalPayrollEgp.toLocaleString()}
-            <span className="text-xs font-bold text-slate-400 ml-1">EGP</span>
+            <span className="text-xs font-bold text-slate-400 ms-1">EGP</span>
           </div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">
             <ArrowUpRight className="w-3.5 h-3.5" />

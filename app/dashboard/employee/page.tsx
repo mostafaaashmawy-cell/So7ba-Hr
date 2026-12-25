@@ -12,7 +12,9 @@ import {
   AttendanceRecord,
   LeavePermissionRecord,
   KpiEntryRecord,
+  EmployeeTargetRecord,
 } from '@/lib/types/database';
+import type { TargetItem } from '@/components/employee/KpiTrackerWidget';
 import WelcomeHeader from '@/components/employee/WelcomeHeader';
 import AdvanceRequestModal from '@/components/employee/AdvanceRequestModal';
 import EmployeeActionCards from '@/components/employee/EmployeeActionCards';
@@ -81,9 +83,27 @@ export default async function EmployeeDashboardPage() {
   // Fetch Assigned Operational Targets for Employee
   const { data: targetsData } = await supabase
     .from('employee_targets')
-    .select('*')
+    .select('id, unit, target_value, target_type, start_date, end_date, target_amount, kpi_metric_name')
     .eq('user_id', targetUserId)
     .order('start_date', { ascending: false });
+
+  const assignedTargets: TargetItem[] = ((targetsData || []) as Array<
+    Partial<EmployeeTargetRecord> & {
+      id: string;
+      unit?: string | null;
+      target_value?: number | null;
+      target_type?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+    }
+  >).map((row) => ({
+    id: row.id,
+    unit: row.unit || row.kpi_metric_name || 'tasks',
+    target_value: Number(row.target_value ?? row.target_amount ?? 0),
+    target_type: row.target_type || 'monthly',
+    start_date: row.start_date || '',
+    end_date: row.end_date || '',
+  }));
 
   // Fetch Holiday Work Compensations count
   const { data: holidayWorkHistory } = await supabase
@@ -162,7 +182,7 @@ export default async function EmployeeDashboardPage() {
           tenantId={user.tenant_id}
           kpiUnit={user?.kpi_unit || 'tasks'}
           initialEntries={(kpiHistory as KpiEntryRecord[]) || []}
-          assignedTargets={(targetsData as any[]) || []}
+          assignedTargets={assignedTargets}
         />
 
         {/* Shift Swap Request Card (When shifts system is enabled) */}

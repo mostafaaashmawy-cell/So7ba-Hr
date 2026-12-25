@@ -365,7 +365,7 @@ export default function FinancialsTab({
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full text-start text-xs border-collapse">
             <thead>
               <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b dark:border-slate-800">
                 <th className="py-2.5 px-3.5">Month</th>
@@ -376,7 +376,7 @@ export default function FinancialsTab({
                 <th className="py-2.5 px-3">Total Spend</th>
                 <th className="py-2.5 px-3">Net Profit</th>
                 <th className="py-2.5 px-3 text-center">ROAS</th>
-                <th className="py-2.5 px-3 text-right">Net Margin</th>
+                <th className="py-2.5 px-3 text-end">Net Margin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -425,7 +425,7 @@ export default function FinancialsTab({
                           {mRoas}x
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3 px-3 text-end">
                         <span
                           className={`font-bold ${
                             mMargin >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
@@ -520,7 +520,7 @@ export default function FinancialsTab({
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 max-h-72 overflow-y-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b dark:border-slate-800 sticky top-0 z-10">
                   <th className="py-2.5 px-3">Date</th>
@@ -528,7 +528,7 @@ export default function FinancialsTab({
                   <th className="py-2.5 px-3">Campaign / Notes</th>
                   <th className="py-2.5 px-3">Amount</th>
                   <th className="py-2.5 px-3 text-center">Leads</th>
-                  <th className="py-2.5 px-3 text-right">Action</th>
+                  <th className="py-2.5 px-3 text-end">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -573,7 +573,7 @@ export default function FinancialsTab({
                       <td className="py-2.5 px-3 text-center font-mono text-slate-700 dark:text-slate-300">
                         {exp.leads_count || '—'}
                       </td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-2.5 px-3 text-end">
                         <button
                           type="button"
                           onClick={() => handleDeleteExpenseClick(exp.id)}
@@ -674,13 +674,13 @@ export default function FinancialsTab({
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b dark:border-slate-800">
                   <th className="py-2.5 px-3">Plan Tier</th>
                   <th className="py-2.5 px-3 text-center">Orders</th>
                   <th className="py-2.5 px-3">Revenue (EGP)</th>
-                  <th className="py-2.5 px-3 text-right">Share %</th>
+                  <th className="py-2.5 px-3 text-end">Share %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -697,7 +697,7 @@ export default function FinancialsTab({
                       <td className="py-3 px-3 font-black text-slate-950 dark:text-white font-sans">
                         {data.totalRevenue.toLocaleString()}
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3 px-3 text-end">
                         <div className="flex items-center justify-end gap-2">
                           <span className="font-bold text-slate-700 dark:text-slate-300">{share}%</span>
                           <div className="w-12 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -724,13 +724,13 @@ export default function FinancialsTab({
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b dark:border-slate-800">
                   <th className="py-2.5 px-3">Gateway</th>
                   <th className="py-2.5 px-3 text-center">Invoices</th>
                   <th className="py-2.5 px-3">Volume (EGP)</th>
-                  <th className="py-2.5 px-3 text-right">Share %</th>
+                  <th className="py-2.5 px-3 text-end">Share %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -754,7 +754,7 @@ export default function FinancialsTab({
                         <td className="py-3 px-3 font-black text-slate-950 dark:text-white font-sans">
                           {data.totalRevenue.toLocaleString()}
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="py-3 px-3 text-end">
                           <div className="flex items-center justify-end gap-2">
                             <span className="font-bold text-slate-700 dark:text-slate-300">{share}%</span>
                             <div className="w-12 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">

@@ -699,7 +699,7 @@ export default function SettingsHubPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-500 dark:text-slate-400 text-xs">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 me-2" />
         Loading settings hub...
       </div>
     );
@@ -1141,7 +1141,7 @@ export default function SettingsHubPage() {
                     </label>
 
                     {newShiftIsSplit && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pl-6">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 ps-6">
                         <div>
                           <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                             {isRtl ? 'وقت بدء الفترة الثانية' : 'Session 2 Start Time'}
@@ -1254,7 +1254,7 @@ export default function SettingsHubPage() {
                 </div>
 
                 <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                  <table className="w-full text-left text-xs border-collapse">
+                  <table className="w-full text-start text-xs border-collapse">
                     <thead>
                       <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-800">
                         <th className="py-2.5 px-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'التاريخ' : 'Date'}</th>

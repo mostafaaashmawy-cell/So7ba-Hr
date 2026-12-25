@@ -659,7 +659,7 @@ export default function PayslipsPage() {
                   </div>
                 </div>
 
-                <div className="text-left sm:text-right space-y-0.5">
+                <div className="text-start sm:text-end space-y-0.5">
                   <span className="inline-block px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800">
                     {isRtl ? 'تم الاعتماد المالي' : 'FINANCIALLY APPROVED'}
                   </span>
@@ -937,7 +937,7 @@ export default function PayslipsPage() {
 
               {/* 4. Grand Net Payable Banner */}
               <div className="p-6 rounded-3xl bg-emerald-500/10 dark:bg-emerald-500/15 border-2 border-emerald-500/30 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="space-y-1 text-center sm:text-left">
+                <div className="space-y-1 text-center sm:text-start">
                   <span className="text-xs uppercase font-extrabold tracking-widest text-emerald-800 dark:text-emerald-300">
                     {isRtl ? 'صافي الراتب المستحق للصرف' : 'TOTAL NET SALARY PAYABLE'}
                   </span>
@@ -948,7 +948,7 @@ export default function PayslipsPage() {
                   </p>
                 </div>
 
-                <div className="text-center sm:text-right">
+                <div className="text-center sm:text-end">
                   <div className="text-3xl sm:text-4xl font-black text-emerald-600 dark:text-emerald-400 font-sans tracking-tight">
                     {Math.round(payslip.netPay).toLocaleString()}{' '}
                     <span className="text-base font-bold">EGP</span>

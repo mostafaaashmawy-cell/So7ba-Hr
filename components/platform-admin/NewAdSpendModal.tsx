@@ -57,7 +57,7 @@ export default function NewAdSpendModal({
       const periodMonth = dateSpent.substring(0, 7); // e.g. "2026-10"
 
       await onCreateExpense({
-        channel: channel as any,
+        channel: channel as PlatformMarketingExpenseRecord['channel'],
         campaign_name: campaignName.trim() || null,
         amount: numAmount,
         currency: 'EGP',
@@ -70,8 +70,8 @@ export default function NewAdSpendModal({
       });
 
       onClose();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to record marketing expense');
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to record marketing expense');
     } finally {
       setSubmitting(false);
     }
@@ -127,7 +127,7 @@ export default function NewAdSpendModal({
                   key={c.id}
                   type="button"
                   onClick={() => setChannel(c.id)}
-                  className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all text-left flex items-center justify-between ${
+                  className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all text-start flex items-center justify-between ${
                     channel === c.id
                       ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-black'
                       : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:border-slate-300'
@@ -147,7 +147,7 @@ export default function NewAdSpendModal({
                 Amount Spent (EGP) *
               </label>
               <div className="relative">
-                <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <DollarSign className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="number"
                   required
@@ -156,7 +156,7 @@ export default function NewAdSpendModal({
                   placeholder="e.g. 5000"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 font-mono font-bold"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-9 pe-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 font-mono font-bold"
                 />
               </div>
             </div>
@@ -166,13 +166,13 @@ export default function NewAdSpendModal({
                 Date Spent *
               </label>
               <div className="relative">
-                <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Calendar className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="date"
                   required
                   value={dateSpent}
                   onChange={(e) => setDateSpent(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl ps-9 pe-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>

@@ -194,7 +194,7 @@ export default function SalesCommissionsPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-500 dark:text-slate-400 text-xs">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 me-2" />
         Loading sales & commissions...
       </div>
     );
@@ -353,20 +353,20 @@ export default function SalesCommissionsPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full text-start border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
-                    <th className="pb-3 pl-2 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الموظف' : 'Employee'}</th>
+                    <th className="pb-3 ps-2 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الموظف' : 'Employee'}</th>
                     <th className="pb-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'المبلغ' : 'Amount'}</th>
                     <th className="pb-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'التاريخ' : 'Date'}</th>
                     <th className="pb-3 text-center dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الحالة' : 'Status'}</th>
-                    <th className="pb-3 pr-2 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الإجراءات' : 'Actions'}</th>
+                    <th className="pb-3 pe-2 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الإجراءات' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {sales.map((item) => (
                     <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors">
-                      <td className="py-3.5 pl-2 font-bold text-slate-900 dark:text-slate-100">
+                      <td className="py-3.5 ps-2 font-bold text-slate-900 dark:text-slate-100">
                         {item.user?.full_name || 'Employee'}
                       </td>
                       <td className="py-3.5 font-bold font-sans text-emerald-600 dark:text-emerald-400">
@@ -386,7 +386,7 @@ export default function SalesCommissionsPage() {
                           {item.status}
                         </span>
                       </td>
-                      <td className="py-3.5 pr-2 text-right">
+                      <td className="py-3.5 pe-2 text-end">
                         <div className="flex items-center justify-end gap-1.5">
                           {isPrivileged && item.status === 'pending' && (
                             <>

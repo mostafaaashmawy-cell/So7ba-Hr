@@ -50,7 +50,7 @@ export default function EmployeeManagement({
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [shifts, setShifts] = useState<ShiftRecord[]>(initialShifts);
   const [auditLogs, setAuditLogs] = useState<SystemAuditLogRecord[]>(initialAuditLogs);
-  const [kpiUnits, setKpiUnits] = useState<{ id: string; name: string }[]>([]);
+  const [kpiUnits, setKpiUnits] = useState<{ id: string; name: string; tenant_id?: string | null }[]>([]);
   const [currentUserRole, setCurrentUserRole] = useState<UserRole | null>(null);
 
   // TABS: registry (Employee Database), departments, kpis, audit
@@ -585,13 +585,13 @@ export default function EmployeeManagement({
           {/* Header Controls */}
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-2 relative w-full md:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute start-3" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isRtl ? 'ابحث بالاسم أو الهاتف...' : 'Search by Name or Mobile...'}
-                className="w-full bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl pl-9 pr-4 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl ps-9 pe-4 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -697,7 +697,7 @@ export default function EmployeeManagement({
 
           {/* Employees Table (Limited to latest 10) */}
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b dark:border-slate-800">
                   <th className="py-3 px-4">{isRtl ? 'الموظف' : 'Employee'}</th>
@@ -822,19 +822,19 @@ export default function EmployeeManagement({
             </div>
 
             <div className="flex items-center gap-2 relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute start-3" />
               <input
                 type="text"
                 value={auditSearch}
                 onChange={(e) => setAuditSearch(e.target.value)}
                 placeholder={isRtl ? 'بحث في سجل التدقيق...' : 'Search logs by action or actor...'}
-                className="w-full bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl pl-9 pr-4 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl ps-9 pe-4 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b dark:border-slate-800">
                   <th className="py-3 px-4">{isRtl ? 'التاريخ والوقت' : 'Timestamp'}</th>

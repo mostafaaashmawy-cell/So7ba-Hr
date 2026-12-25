@@ -2,8 +2,13 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { translations } from '@/lib/utils/translations';
-
-type Language = 'en' | 'ar';
+import {
+  LANGUAGE_COOKIE,
+  isLanguage,
+  languageCookieAssignment,
+  languageDirection,
+  type Language,
+} from '@/lib/i18n/language';
 
 interface LanguageContextType {
   language: Language;
@@ -14,29 +19,48 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [language, setLanguageState] = useState<Language>('en');
+function persistLanguage(lang: Language) {
+  localStorage.setItem(LANGUAGE_COOKIE, lang);
+  document.cookie = languageCookieAssignment(lang);
+}
+
+function applyDocumentLanguage(lang: Language) {
+  document.documentElement.dir = languageDirection(lang);
+  document.documentElement.lang = lang;
+}
+
+export function LanguageProvider({
+  children,
+  initialLanguage = 'en',
+}: {
+  children: React.ReactNode;
+  initialLanguage?: Language;
+}) {
+  const [language, setLanguageState] = useState<Language>(initialLanguage);
 
   useEffect(() => {
-    const saved = localStorage.getItem('so7ba-lang') as Language;
-    if (saved === 'en' || saved === 'ar') {
-      setLanguageState(saved);
-    } else {
-      // Default to Arabic if browser is Arabic, otherwise English
-      const browserLang = navigator.language.startsWith('ar') ? 'ar' : 'en';
-      setLanguageState(browserLang);
+    const saved = localStorage.getItem(LANGUAGE_COOKIE);
+    if (isLanguage(saved)) {
+      if (saved !== initialLanguage) {
+        setLanguageState(saved);
+      }
+      persistLanguage(saved);
+      applyDocumentLanguage(saved);
+      return;
     }
-  }, []);
+
+    persistLanguage(initialLanguage);
+    applyDocumentLanguage(initialLanguage);
+  }, [initialLanguage]);
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
-    localStorage.setItem('so7ba-lang', lang);
+    persistLanguage(lang);
+    applyDocumentLanguage(lang);
   };
 
   useEffect(() => {
-    // Dynamically adjust html dir attribute for RTL support
-    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
-    document.documentElement.lang = language;
+    applyDocumentLanguage(language);
   }, [language]);
 
   const t = (key: keyof typeof translations.en): string => {

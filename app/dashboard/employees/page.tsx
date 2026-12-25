@@ -754,7 +754,7 @@ export default function EmployeeDirectoryPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-(--bg) flex items-center justify-center text-slate-400 text-xs font-bold">
-        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 mr-2" />
+        <RefreshCw className="w-5 h-5 animate-spin text-emerald-600 me-2" />
         Loading employee directory & MENA HR records...
       </div>
     );
@@ -935,7 +935,7 @@ export default function EmployeeDirectoryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {/* Search Input */}
             <div className="lg:col-span-2 relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
               <input
                 type="text"
                 placeholder={
@@ -948,7 +948,7 @@ export default function EmployeeDirectoryPage() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl ps-9 pe-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
               />
             </div>
 
@@ -1014,7 +1014,7 @@ export default function EmployeeDirectoryPage() {
         {/* Directory Table */}
         <div className="cleariq-card overflow-hidden cleariq-card-hover">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                 <tr>
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الموظف' : 'Employee'}</th>
@@ -1022,7 +1022,7 @@ export default function EmployeeDirectoryPage() {
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الدور والدوام' : 'Role & Work Mode'}</th>
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'قناة صرف الراتب' : 'Payout Channel'}</th>
                   <th className="py-3.5 px-4 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'المستندات' : 'Vault Docs'}</th>
-                  <th className="py-3.5 px-4 text-right dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الإجراءات' : 'Actions'}</th>
+                  <th className="py-3.5 px-4 text-end dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الإجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-sans">
@@ -1140,7 +1140,7 @@ export default function EmployeeDirectoryPage() {
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-end">
                         <div className="flex items-center justify-end gap-1.5">
                           {isSuperAdmin && u.email && (
                             <button
@@ -1426,9 +1426,9 @@ export default function EmployeeDirectoryPage() {
                               value={formData.email}
                               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                               placeholder="employee@company.com"
-                              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 pl-9 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
+                              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 ps-9 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
                             />
-                            <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                            <Mail className="w-4 h-4 text-slate-400 absolute start-3 top-2.5 pointer-events-none" />
                           </div>
                           <span className="text-[10px] text-slate-400 mt-1 block">
                             {isRtl ? 'يُستخدم هذا البريد لتسجيل دخول الموظف للنظام.' : 'Used for employee authentication into the portal.'}
@@ -1454,12 +1454,12 @@ export default function EmployeeDirectoryPage() {
                                   ? 'اتركها فارغة للإبقاء على الحالية'
                                   : 'Leave blank to keep current'
                               }
-                              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 pr-9 text-xs font-bold text-slate-950 dark:text-white focus:outline-none font-mono"
+                              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 pe-9 text-xs font-bold text-slate-950 dark:text-white focus:outline-none font-mono"
                             />
                             <button
                               type="button"
                               onClick={() => setShowPassword(!showPassword)}
-                              className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                              className="absolute end-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                             >
                               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                             </button>
