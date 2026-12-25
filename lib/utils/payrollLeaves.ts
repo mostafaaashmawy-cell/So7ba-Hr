@@ -98,6 +98,8 @@ export interface PayrollAbsenceInput {
   hireDate?: string | null;
   contractEndDate?: string | null;
   dailyRate: number;
+  /** Optional per-date work-day resolver for rotational / date-roster schedules. */
+  isScheduledWorkDay?: (dateIso: string, dayName: string) => boolean;
 }
 
 export interface PayrollAbsenceSummary {
@@ -131,6 +133,7 @@ export function computePayrollAbsence(input: PayrollAbsenceInput): PayrollAbsenc
     hireDate,
     contractEndDate,
     dailyRate,
+    isScheduledWorkDay,
   } = input;
 
   const evalEndDate = endStr < todayCairoStr ? endStr : todayCairoStr;
@@ -155,7 +158,9 @@ export function computePayrollAbsence(input: PayrollAbsenceInput): PayrollAbsenc
     const isEmployed =
       (!hireDate || hireDate <= dateIsoStr) &&
       (!contractEndDate || contractEndDate >= dateIsoStr);
-    const isWorkDay = scheduledWorkDays.includes(dayName);
+    const isWorkDay = isScheduledWorkDay
+      ? isScheduledWorkDay(dateIsoStr, dayName)
+      : scheduledWorkDays.includes(dayName);
 
     if (isEmployed && isWorkDay) {
       const hasPaidLeave = paidExcusedDates.has(dateIsoStr);

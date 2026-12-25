@@ -29,6 +29,27 @@ export interface ShiftRecord {
   created_at?: string;
 }
 
+export type ShiftSwapStatus =
+  | 'pending'
+  | 'pending_peer'
+  | 'pending_admin'
+  | 'declined_by_peer'
+  | 'approved'
+  | 'rejected';
+
+export interface ShiftAssignmentRecord {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  shift_id: string;
+  assignment_date: string;
+  source: 'roster' | 'swap' | string;
+  swap_id?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  shift?: ShiftRecord | null;
+}
+
 export interface ShiftSwapRequestRecord {
   id: string;
   tenant_id: string;
@@ -37,11 +58,12 @@ export interface ShiftSwapRequestRecord {
   requested_date: string;
   requester_shift_id?: string | null;
   target_shift_id?: string | null;
-  status: 'pending_admin' | 'approved' | 'rejected';
+  status: ShiftSwapStatus;
   notes?: string | null;
   created_at?: string;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
+  peer_responded_at?: string | null;
   requester?: UserProfile;
   target_user?: UserProfile;
   requester_shift?: ShiftRecord | null;

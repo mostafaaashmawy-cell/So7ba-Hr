@@ -1,12 +1,17 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { RefreshCw, ArrowLeftRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, ArrowLeftRight, CheckCircle2, AlertCircle, Check, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { UserProfile, ShiftSwapRequestRecord } from '@/lib/types/database';
+import { ShiftRecord, ShiftSwapRequestRecord, UserProfile } from '@/lib/types/database';
 import { directoryById, listTenantDirectory } from '@/lib/supabase/tenantDirectory';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { getCairoDateString } from '@/lib/utils/dateUtils';
+import { assignmentKey, indexAssignments, resolveEffectiveShift } from '@/lib/utils/effectiveShift';
+import { isPeerReviewableSwapStatus, swapStatusLabel } from '@/lib/utils/shiftSwapWorkflow';
+import { extractRpcErrorMessage } from '@/lib/utils/rpcError';
+import TimeRangeText from '@/components/common/TimeRangeText';
+import type { ShiftAssignmentRecord } from '@/lib/types/database';
 
 interface ShiftSwapCardProps {
   userId: string;
@@ -18,18 +23,23 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
   const supabase = createClient();
 
   const [colleagues, setColleagues] = useState<UserProfile[]>([]);
-  const [swapHistory, setSwapHistory] = useState<ShiftSwapRequestRecord[]>([]);
+  const [selfProfile, setSelfProfile] = useState<UserProfile | null>(null);
+  const [shiftsById, setShiftsById] = useState<Map<string, ShiftRecord>>(new Map());
+  const [assignments, setAssignments] = useState<ShiftAssignmentRecord[]>([]);
+  const [outgoing, setOutgoing] = useState<ShiftSwapRequestRecord[]>([]);
+  const [incoming, setIncoming] = useState<ShiftSwapRequestRecord[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [actionId, setActionId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
 
-  // Form State
   const [targetUserId, setTargetUserId] = useState('');
   const [requestedDate, setRequestedDate] = useState(() => getCairoDateString());
   const [notes, setNotes] = useState('');
 
+  const assignmentMap = useMemo(() => indexAssignments(assignments), [assignments]);
+
   const loadData = async () => {
     try {
-      // Names come from the tenant directory (no salary, bank, or national id).
       const directory = await listTenantDirectory(supabase);
       const byId = directoryById(directory);
       const teammates = directory
@@ -42,25 +52,45 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
         })) as UserProfile[];
 
       setColleagues(teammates);
-      if (teammates.length > 0) setTargetUserId(teammates[0].id);
+      if (teammates.length > 0 && !targetUserId) setTargetUserId(teammates[0].id);
+
+      const { data: selfRow } = await supabase
+        .from('users')
+        .select('id, shift_id, custom_schedule_enabled, custom_start_time, custom_end_time, custom_work_days')
+        .eq('id', userId)
+        .maybeSingle();
+      if (selfRow) setSelfProfile(selfRow as UserProfile);
+
+      const { data: shiftRows } = await supabase.from('shifts').select('*').eq('tenant_id', tenantId);
+      setShiftsById(new Map(((shiftRows || []) as ShiftRecord[]).map((s) => [s.id, s])));
+
+      const { data: assignmentRows } = await supabase
+        .from('shift_assignments')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .eq('assignment_date', requestedDate);
+      setAssignments((assignmentRows || []) as ShiftAssignmentRecord[]);
 
       const { data: swaps } = await supabase
         .from('shift_swap_requests')
-        .select('*')
-        .eq('requester_id', userId)
+        .select('*, requester_shift:shifts!requester_shift_id(*), target_shift:shifts!target_shift_id(*)')
+        .or(`requester_id.eq.${userId},target_user_id.eq.${userId}`)
         .order('created_at', { ascending: false });
 
-      if (swaps) {
-        setSwapHistory(
-          (swaps as ShiftSwapRequestRecord[]).map((swap) => ({
-            ...swap,
-            target_user: {
-              id: swap.target_user_id,
-              full_name: byId.get(swap.target_user_id)?.full_name || '',
-            } as UserProfile,
-          }))
-        );
-      }
+      const mapped = ((swaps || []) as ShiftSwapRequestRecord[]).map((swap) => ({
+        ...swap,
+        target_user: {
+          id: swap.target_user_id,
+          full_name: byId.get(swap.target_user_id)?.full_name || '',
+        } as UserProfile,
+        requester: {
+          id: swap.requester_id,
+          full_name: byId.get(swap.requester_id)?.full_name || '',
+        } as UserProfile,
+      }));
+
+      setOutgoing(mapped.filter((s) => s.requester_id === userId));
+      setIncoming(mapped.filter((s) => s.target_user_id === userId));
     } catch (err) {
       console.warn('Could not load shift swap data:', err);
     }
@@ -69,7 +99,24 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
   useEffect(() => {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, tenantId]);
+  }, [userId, tenantId, requestedDate]);
+
+  const mySchedule = resolveEffectiveShift({
+    dateIso: requestedDate,
+    user: selfProfile || { id: userId, shift_id: null },
+    assignment: assignmentMap.get(assignmentKey(userId, requestedDate)) ?? null,
+    shiftsById,
+  });
+
+  const colleague = colleagues.find((c) => c.id === targetUserId);
+  const colleagueSchedule = colleague
+    ? resolveEffectiveShift({
+        dateIso: requestedDate,
+        user: colleague,
+        assignment: assignmentMap.get(assignmentKey(colleague.id, requestedDate)) ?? null,
+        shiftsById,
+      })
+    : null;
 
   const handleSubmitSwap = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,56 +126,75 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
     setMsg(null);
 
     try {
-      const { data, error } = await supabase.from('shift_swap_requests').insert({
-        tenant_id: tenantId,
-        requester_id: userId,
-        target_user_id: targetUserId,
-        requested_date: requestedDate,
-        notes: notes.trim() || null,
-        status: 'pending_admin',
-      }).select('*').single();
-
+      const { data, error } = await supabase.rpc('request_shift_swap', {
+        p_target_user_id: targetUserId,
+        p_swap_date: requestedDate,
+        p_notes: notes.trim() || null,
+      });
       if (error) throw error;
-
-      if (data) {
-        const teammate = colleagues.find((person) => person.id === targetUserId);
-        setSwapHistory([{
-          ...(data as ShiftSwapRequestRecord),
-          target_user: {
-            id: targetUserId,
-            full_name: teammate?.full_name || '',
-          } as UserProfile,
-        }, ...swapHistory]);
-        setNotes('');
-        setMsg({
-          text: isRtl
-            ? 'تم إرسال طلب تبديل الوردية للمشرف العام للمراجعة والاعتماد!'
-            : 'Shift swap proposal submitted! Awaiting Super Admin review and approval.',
-          error: false,
-        });
+      const result = data as { success?: boolean; error?: string } | null;
+      if (result && result.success === false) {
+        throw new Error(result.error || 'Swap request failed');
       }
+
+      setNotes('');
+      setMsg({
+        text: isRtl
+          ? 'تم إرسال طلب التبديل للزميل للموافقة أولاً، ثم يعتمد المشرف العام.'
+          : 'Swap request sent. Your colleague must accept it before Super Admin approval.',
+        error: false,
+      });
+      await loadData();
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Swap request failed';
-      setMsg({ text: errMsg, error: true });
+      setMsg({ text: extractRpcErrorMessage(err, isRtl ? 'تعذر إرسال الطلب' : 'Swap request failed'), error: true });
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handlePeerResponse = async (swapId: string, accept: boolean) => {
+    setActionId(swapId);
+    setMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('respond_shift_swap_peer', {
+        p_swap_id: swapId,
+        p_accept: accept,
+      });
+      if (error) throw error;
+      const result = data as { success?: boolean; error?: string } | null;
+      if (result && result.success === false) {
+        throw new Error(result.error || 'Response failed');
+      }
+      setMsg({
+        text: accept
+          ? isRtl
+            ? 'تم قبول الطلب وهو الآن بانتظار اعتماد المشرف العام.'
+            : 'Swap accepted and is now awaiting Super Admin approval.'
+          : isRtl
+            ? 'تم رفض طلب التبديل.'
+            : 'Swap request declined.',
+        error: false,
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setMsg({ text: extractRpcErrorMessage(err, isRtl ? 'تعذر الرد على الطلب' : 'Could not respond'), error: true });
+    } finally {
+      setActionId(null);
+    }
+  };
+
   return (
-    <div className="cleariq-card p-6 cleariq-card-hover space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-base font-extrabold text-slate-950 dark:text-white flex items-center gap-2">
-            <ArrowLeftRight className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            {isRtl ? 'طلب تبديل وردية العمل' : 'Shift Swap Request Engine'}
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isRtl
-              ? 'اختر الزميل وتاريخ اليوم لطلب تبديل الوردية. يتطلب موافقة المشرف العام.'
-              : 'Propose a shift exchange with a teammate. Pending requests require Super Admin approval.'}
-          </p>
-        </div>
+    <div className="cleariq-card p-6 cleariq-card-hover space-y-6 overflow-x-hidden">
+      <div>
+        <h3 className="text-base font-extrabold text-slate-950 dark:text-white flex items-center gap-2">
+          <ArrowLeftRight className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          {isRtl ? 'طلب تبديل وردية العمل' : 'Shift Swap Request Engine'}
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          {isRtl
+            ? 'اختر الزميل والتاريخ. يوافق الزميل أولاً ثم يعتمد المشرف العام، ويُطبَّق التبديل على ذلك اليوم فقط.'
+            : 'Choose a colleague and date. The colleague accepts first, then Super Admin approval applies the swap for that date only.'}
+        </p>
       </div>
 
       {msg && (
@@ -144,7 +210,6 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
         </div>
       )}
 
-      {/* Request Form */}
       <form onSubmit={handleSubmitSwap} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -153,7 +218,7 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
           <select
             value={targetUserId}
             onChange={(e) => setTargetUserId(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 focus:outline-none focus:border-emerald-500 cursor-pointer dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500"
+            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700"
           >
             {colleagues.map((c) => (
               <option key={c.id} value={c.id}>
@@ -172,7 +237,7 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
             required
             value={requestedDate}
             onChange={(e) => setRequestedDate(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 focus:outline-none focus:border-emerald-500 font-sans dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500"
+            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold font-sans dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700"
           />
         </div>
 
@@ -184,9 +249,31 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder={isRtl ? 'سبب التبديل...' : 'e.g. Urgent family matter'}
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 focus:outline-none focus:border-emerald-500 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500"
+            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700"
           />
+        </div>
+
+        <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+            <div className="font-bold">{isRtl ? 'ورديتك في هذا اليوم' : 'Your shift that day'}</div>
+            <div className="text-emerald-600 font-semibold mt-1">
+              {mySchedule.shiftName}{' '}
+              <TimeRangeText start={mySchedule.startTime} end={mySchedule.endTime} />
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+            <div className="font-bold">{isRtl ? 'وردية الزميل في هذا اليوم' : 'Colleague shift that day'}</div>
+            <div className="text-emerald-600 font-semibold mt-1">
+              {colleagueSchedule ? (
+                <>
+                  {colleagueSchedule.shiftName}{' '}
+                  <TimeRangeText start={colleagueSchedule.startTime} end={colleagueSchedule.endTime} />
+                </>
+              ) : (
+                '—'
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="sm:col-span-3 flex justify-end">
@@ -195,60 +282,76 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
             disabled={submitting || colleagues.length === 0}
             className="gradient-btn px-6 py-2.5 rounded-xl text-xs font-bold text-white shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
-            {submitting ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <ArrowLeftRight className="w-4 h-4" />
-            )}
-            <span>{submitting ? (isRtl ? 'جاري الإرسال...' : 'Submitting...') : (isRtl ? 'إرسال طلب التبديل' : 'Submit Swap Proposal')}</span>
+            {submitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowLeftRight className="w-4 h-4" />}
+            <span>{submitting ? (isRtl ? 'جاري الإرسال...' : 'Submitting...') : isRtl ? 'إرسال طلب التبديل' : 'Submit Swap Proposal'}</span>
           </button>
         </div>
       </form>
 
-      {/* Swap History Table */}
-      {swapHistory.length > 0 && (
+      {incoming.length > 0 && (
+        <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            {isRtl ? 'طلبات واردة تحتاج ردك' : 'Incoming swap requests'}
+          </h4>
+          <div className="space-y-2">
+            {incoming.map((s) => (
+              <div
+                key={s.id}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="text-xs">
+                  <div className="font-bold">{s.requester?.full_name || 'Colleague'}</div>
+                  <div className="text-slate-500">
+                    {s.requested_date} · {s.requester_shift?.name || 'Shift'} ⇄ {s.target_shift?.name || 'Shift'}
+                  </div>
+                  <div className="text-[10px] mt-1">{swapStatusLabel(s.status, isRtl)}</div>
+                </div>
+                {isPeerReviewableSwapStatus(s.status) && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={actionId === s.id}
+                      onClick={() => handlePeerResponse(s.id, true)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5 inline" /> {isRtl ? 'قبول' : 'Accept'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionId === s.id}
+                      onClick={() => handlePeerResponse(s.id, false)}
+                      className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5 inline" /> {isRtl ? 'رفض' : 'Decline'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {outgoing.length > 0 && (
         <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
           <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">
             {isRtl ? 'سجل طلبات التبديل السابقة' : 'My Shift Swap Proposals'}
           </h4>
-
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-start text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-800">
-                  <th className="py-2.5 px-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-2.5 px-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الزميل' : 'Teammate'}</th>
-                  <th className="py-2.5 px-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'الحالة' : 'Status'}</th>
-                  <th className="py-2.5 px-3 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-800">{isRtl ? 'ملاحظات' : 'Notes'}</th>
+                <tr className="bg-slate-100 dark:bg-slate-800/80 text-[10px] uppercase tracking-wider">
+                  <th className="py-2.5 px-3">{isRtl ? 'التاريخ' : 'Date'}</th>
+                  <th className="py-2.5 px-3">{isRtl ? 'الزميل' : 'Teammate'}</th>
+                  <th className="py-2.5 px-3">{isRtl ? 'الحالة' : 'Status'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {swapHistory.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 dark:border-slate-800/60 border-b last:border-none">
-                    <td className="py-2.5 px-3 font-sans font-semibold text-slate-900 dark:text-slate-100">
-                      {s.requested_date}
-                    </td>
-                    <td className="py-2.5 px-3 font-bold text-slate-950 dark:text-white">
-                      {s.target_user?.full_name || 'Teammate'}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {s.status === 'approved' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                          Approved by Admin
-                        </span>
-                      ) : s.status === 'rejected' ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">
-                          Rejected
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
-                          Pending Admin Review
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">
-                      {s.notes || '-'}
-                    </td>
+                {outgoing.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-2.5 px-3 font-sans font-semibold">{s.requested_date}</td>
+                    <td className="py-2.5 px-3 font-bold">{s.target_user?.full_name || 'Teammate'}</td>
+                    <td className="py-2.5 px-3">{swapStatusLabel(s.status, isRtl)}</td>
                   </tr>
                 ))}
               </tbody>

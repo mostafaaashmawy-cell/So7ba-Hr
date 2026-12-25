@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import Navbar from '@/components/Navbar';
-import { UserProfile, AttendanceRecord, DepartmentRecord } from '@/lib/types/database';
+import { UserProfile, AttendanceRecord, DepartmentRecord, ShiftRecord, ShiftAssignmentRecord, TenantSettings } from '@/lib/types/database';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import {
   Clock,
@@ -21,9 +21,15 @@ import {
 import { useRouter } from 'next/navigation';
 import {
   calculateWorkingHours,
-  calculateShiftLatenessMinutes,
   getCairoDateString,
 } from '@/lib/utils/dateUtils';
+import {
+  assignmentKey,
+  calculateEffectiveLatenessMinutes,
+  indexAssignments,
+  resolveEffectiveShift,
+} from '@/lib/utils/effectiveShift';
+import { indexShifts } from '@/lib/utils/payrollShiftCalc';
 
 interface AttendanceWithDetails extends AttendanceRecord {
   user?: UserProfile & { department?: { name?: string } };
@@ -38,6 +44,9 @@ export default function AttendanceMonitorPage() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [records, setRecords] = useState<AttendanceWithDetails[]>([]);
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
+  const [shiftsById, setShiftsById] = useState<Map<string, ShiftRecord>>(new Map());
+  const [assignments, setAssignments] = useState<Map<string, ShiftAssignmentRecord>>(new Map());
+  const [settings, setSettings] = useState<TenantSettings | null>(null);
 
   // Filters
   const [selectedDate, setSelectedDate] = useState<string>(() =>
@@ -100,6 +109,26 @@ export default function AttendanceMonitorPage() {
       if (attData) {
         setRecords(attData as AttendanceWithDetails[]);
       }
+
+      const { data: shiftRows } = await supabase
+        .from('shifts')
+        .select('*')
+        .eq('tenant_id', profile.tenant_id);
+      setShiftsById(indexShifts((shiftRows || []) as ShiftRecord[]));
+
+      const { data: assignmentRows } = await supabase
+        .from('shift_assignments')
+        .select('*')
+        .eq('tenant_id', profile.tenant_id)
+        .eq('assignment_date', selectedDate);
+      setAssignments(indexAssignments((assignmentRows || []) as ShiftAssignmentRecord[]) as Map<string, ShiftAssignmentRecord>);
+
+      const { data: settingsRow } = await supabase
+        .from('tenant_settings')
+        .select('*')
+        .eq('tenant_id', profile.tenant_id)
+        .maybeSingle();
+      setSettings((settingsRow as TenantSettings) || null);
     } catch (e) {
       console.error('fetchAttendance error:', e);
     } finally {
@@ -335,7 +364,9 @@ export default function AttendanceMonitorPage() {
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                   <th className="py-3 px-4">{isRtl ? 'الموظف' : 'Employee'}</th>
                   <th className="py-3 px-4">{isRtl ? 'القسم' : 'Department'}</th>
+                  <th className="py-3 px-4">{isRtl ? 'الوردية' : 'Shift'}</th>
                   <th className="py-3 px-4">{isRtl ? 'وقت الحضور' : 'Check-In'}</th>
+                  <th className="py-3 px-4">{isRtl ? 'التأخير' : 'Lateness'}</th>
                   <th className="py-3 px-4">{isRtl ? 'وقت الانصراف' : 'Check-Out'}</th>
                   <th className="py-3 px-4">{isRtl ? 'ساعات العمل' : 'Duration'}</th>
                   <th className="py-3 px-4">{isRtl ? 'طبيعة العمل' : 'Mode'}</th>
@@ -344,7 +375,7 @@ export default function AttendanceMonitorPage() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200 font-sans">
                 {filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      <td colSpan={8} className="py-8 text-center text-slate-400">
                       {isRtl
                         ? 'لا توجد سجلات حضور مسجلة لهذا التاريخ والفلاتر المحددة.'
                         : 'No attendance records found for this date and filter criteria.'}
@@ -376,6 +407,18 @@ export default function AttendanceMonitorPage() {
                         {r.user?.department?.name || 'Operations'}
                       </td>
 
+                      <td className="py-3.5 px-4 text-slate-700 dark:text-slate-200 font-semibold">
+                        {r.user
+                          ? resolveEffectiveShift({
+                              dateIso: r.date || selectedDate,
+                              user: r.user,
+                              assignment: assignments.get(assignmentKey(r.user.id, r.date || selectedDate)) ?? null,
+                              shiftsById,
+                              settings,
+                            }).shiftName
+                          : '—'}
+                      </td>
+
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 font-sans">
                         {r.check_in_time ? (
                           <div className="flex items-center gap-1.5">
@@ -387,6 +430,38 @@ export default function AttendanceMonitorPage() {
                               })}
                             </span>
                           </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 font-sans">
+                        {r.check_in_time && r.user ? (
+                          (() => {
+                            const schedule = resolveEffectiveShift({
+                              dateIso: r.date || selectedDate,
+                              user: r.user,
+                              assignment: assignments.get(assignmentKey(r.user.id, r.date || selectedDate)) ?? null,
+                              shiftsById,
+                              settings,
+                            });
+                            const lateMins = r.user.is_flexible
+                              ? 0
+                              : calculateEffectiveLatenessMinutes(r.check_in_time, schedule);
+                            const grace = Number(settings?.grace_period_mins ?? 15);
+                            if (lateMins <= grace) {
+                              return (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  {isRtl ? 'في الموعد' : 'On time'}
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                {isRtl ? `متأخر ${lateMins} د` : `${lateMins}m late`}
+                              </span>
+                            );
+                          })()
                         ) : (
                           '—'
                         )}

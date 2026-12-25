@@ -755,7 +755,7 @@ export default function EmployeeManagement({
 
                         {u.shift ? (
                           <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block">
-                            ⏰ {u.shift.name} ({u.shift.start_time} - {u.shift.end_time})
+                            ⏰ {u.shift.name} (<span dir="ltr" className="inline-block">{u.shift.start_time} – {u.shift.end_time}</span>)
                           </span>
                         ) : (
                           <span className="text-[10px] text-slate-400 block">Standard Hours</span>
@@ -1183,7 +1183,7 @@ export default function EmployeeManagement({
                     <option value="">{isRtl ? 'بدون وردية (ساعات الشركة الافتراضية)' : 'Default Company Schedule'}</option>
                     {shifts.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name} ({s.start_time} - {s.end_time})
+                        {s.name} ({s.start_time} – {s.end_time})
                       </option>
                     ))}
                   </select>

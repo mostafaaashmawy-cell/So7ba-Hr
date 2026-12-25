@@ -5,6 +5,7 @@ import { DollarSign, AlertCircle, CheckCircle2, Clock, X, RefreshCw } from 'luci
 import { createClient } from '@/lib/supabase/client';
 import { TenantSettings, AdvanceRecord } from '@/lib/types/database';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { employeeAdvanceCapMessage } from '@/lib/utils/rpcError';
 
 interface AdvanceRequestModalProps {
   userId: string;
@@ -87,13 +88,14 @@ export default function AdvanceRequestModal({
       return;
     }
 
-    if (Number(amount) > remainingAllowed) {
-      setMsg({
-        text: isRtl
-          ? `المبلغ المطلوب يتجاوز الرصيد المتبقي المتاح للسلف وهو ${remainingAllowed.toLocaleString()} ج.م (إجمالي الحد: ${maxAllowed.toLocaleString()} ج.م)!`
-          : `Amount exceeds remaining available advance of ${remainingAllowed.toLocaleString()} EGP (Total monthly cap: ${maxAllowed.toLocaleString()} EGP)!`,
-        error: true,
-      });
+    const capMessage = employeeAdvanceCapMessage({
+      isRtl,
+      amount: Number(amount),
+      remainingAllowed,
+      maxAllowed,
+    });
+    if (capMessage) {
+      setMsg({ text: capMessage, error: true });
       return;
     }
 
@@ -249,7 +251,7 @@ export default function AdvanceRequestModal({
             )}
 
             {/* Request Form */}
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-bold text-slate-900 dark:text-slate-100">
@@ -268,13 +270,35 @@ export default function AdvanceRequestModal({
                 <input
                   type="number"
                   placeholder="e.g. 2000"
-                  max={remainingAllowed}
+                  min={1}
                   value={amount}
-                  onChange={(e) =>
-                    setAmount(e.target.value === '' ? '' : Number(e.target.value))
-                  }
+                  onChange={(e) => {
+                    const next = e.target.value === '' ? '' : Number(e.target.value);
+                    setAmount(next);
+                    if (next !== '' && Number(next) > remainingAllowed) {
+                      const capMessage = employeeAdvanceCapMessage({
+                        isRtl,
+                        amount: Number(next),
+                        remainingAllowed,
+                        maxAllowed,
+                      });
+                      if (capMessage) setMsg({ text: capMessage, error: true });
+                    } else if (msg?.error) {
+                      setMsg(null);
+                    }
+                  }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-950 focus:outline-none focus:border-emerald-500 font-sans dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500"
                 />
+                {amount !== '' && Number(amount) > remainingAllowed && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    {employeeAdvanceCapMessage({
+                      isRtl,
+                      amount: Number(amount),
+                      remainingAllowed,
+                      maxAllowed,
+                    })}
+                  </p>
+                )}
               </div>
 
               <div>

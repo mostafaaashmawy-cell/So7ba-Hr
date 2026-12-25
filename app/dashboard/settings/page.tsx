@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Plus,
   Trash2,
+  Pencil,
   ShieldCheck,
   DollarSign,
   AlertCircle,
@@ -40,6 +41,9 @@ import {
   employeeDocumentObjectPath,
   resolveEmployeeDocumentUrl,
 } from '@/lib/supabase/employeeDocuments';
+import TimeRangeText from '@/components/common/TimeRangeText';
+import { isAdminReviewableSwapStatus, swapStatusLabel } from '@/lib/utils/shiftSwapWorkflow';
+import { extractRpcErrorMessage } from '@/lib/utils/rpcError';
 
 const DAYS_OF_WEEK = [
   { key: 'Sunday', label: 'Sunday / الأحد' },
@@ -168,6 +172,14 @@ export default function SettingsHubPage() {
     'Thursday',
   ]);
   const [newShiftRosterType, setNewShiftRosterType] = useState<'fixed' | 'rotational_2week'>('fixed');
+  const [newShiftWeekBDays, setNewShiftWeekBDays] = useState<string[]>([
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+  ]);
+  const [editingShiftId, setEditingShiftId] = useState<string | null>(null);
   const [swapRequests, setSwapRequests] = useState<ShiftSwapRequestRecord[]>([]);
 
   // Overtime Engine
@@ -475,40 +487,78 @@ export default function SettingsHubPage() {
     setBranches(next);
   };
 
-  // Add Shift
+  const resetShiftForm = () => {
+    setEditingShiftId(null);
+    setNewShiftName('');
+    setNewShiftNightAllowance(0);
+    setNewShiftIsSplit(false);
+    setNewShiftBreakMins(0);
+    setNewShiftRosterType('fixed');
+  };
+
+  const handleEditShift = (shift: ShiftRecord) => {
+    setEditingShiftId(shift.id);
+    setNewShiftName(shift.name);
+    setNewShiftStart(shift.start_time);
+    setNewShiftEnd(shift.end_time);
+    setNewShiftNightAllowance(Number(shift.night_shift_allowance || 0));
+    setNewShiftIsSplit(Boolean(shift.is_split));
+    setNewShiftSplitStart2(shift.split_start_time_2 || '17:00');
+    setNewShiftSplitEnd2(shift.split_end_time_2 || '21:00');
+    setNewShiftBreakMins(Number(shift.break_minutes || 0));
+    setNewShiftWorkDays(shift.work_days && shift.work_days.length > 0 ? shift.work_days : newShiftWorkDays);
+    setNewShiftWeekBDays(
+      shift.roster_week_b_days && shift.roster_week_b_days.length > 0
+        ? shift.roster_week_b_days
+        : newShiftWeekBDays
+    );
+    setNewShiftRosterType(shift.roster_type === 'rotational_2week' ? 'rotational_2week' : 'fixed');
+  };
+
+  // Add or update Shift
   const handleAddShift = async () => {
     if (!newShiftName.trim() || !currentUser?.tenant_id) return;
     setSaving(true);
     try {
-      const { data, error } = await supabase
-        .from('shifts')
-        .insert({
-          tenant_id: currentUser.tenant_id,
-          name: newShiftName.trim(),
-          start_time: newShiftStart,
-          end_time: newShiftEnd,
-          night_shift_allowance: Number(newShiftNightAllowance || 0),
-          is_split: Boolean(newShiftIsSplit),
-          split_start_time_2: newShiftIsSplit ? newShiftSplitStart2 : null,
-          split_end_time_2: newShiftIsSplit ? newShiftSplitEnd2 : null,
-          break_minutes: Number(newShiftBreakMins || 0),
-          work_days: newShiftWorkDays,
-          roster_type: newShiftRosterType,
-        })
-        .select()
-        .single();
+      const payload = {
+        tenant_id: currentUser.tenant_id,
+        name: newShiftName.trim(),
+        start_time: newShiftStart,
+        end_time: newShiftEnd,
+        night_shift_allowance: Number(newShiftNightAllowance || 0),
+        is_split: Boolean(newShiftIsSplit),
+        split_start_time_2: newShiftIsSplit ? newShiftSplitStart2 : null,
+        split_end_time_2: newShiftIsSplit ? newShiftSplitEnd2 : null,
+        break_minutes: Number(newShiftBreakMins || 0),
+        work_days: newShiftWorkDays,
+        roster_week_b_days: newShiftRosterType === 'rotational_2week' ? newShiftWeekBDays : newShiftWorkDays,
+        roster_type: newShiftRosterType,
+      };
 
-      if (error) throw error;
-      if (data) {
-        setShifts([...shifts, data as ShiftRecord]);
-        setNewShiftName('');
-        setNewShiftNightAllowance(0);
-        setNewShiftIsSplit(false);
-        setNewShiftBreakMins(0);
-        setMsg({ text: isRtl ? 'تمت إضافة الوردية بنجاح!' : 'Shift schedule created!', error: false });
+      if (editingShiftId) {
+        const { data, error } = await supabase
+          .from('shifts')
+          .update(payload)
+          .eq('id', editingShiftId)
+          .select()
+          .single();
+        if (error) throw error;
+        if (data) {
+          setShifts(shifts.map((s) => (s.id === editingShiftId ? (data as ShiftRecord) : s)));
+          resetShiftForm();
+          setMsg({ text: isRtl ? 'تم تحديث الوردية بنجاح!' : 'Shift schedule updated!', error: false });
+        }
+      } else {
+        const { data, error } = await supabase.from('shifts').insert(payload).select().single();
+        if (error) throw error;
+        if (data) {
+          setShifts([...shifts, data as ShiftRecord]);
+          resetShiftForm();
+          setMsg({ text: isRtl ? 'تمت إضافة الوردية بنجاح!' : 'Shift schedule created!', error: false });
+        }
       }
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Failed to add shift';
+      const errMsg = extractRpcErrorMessage(err, 'Failed to save shift');
       setMsg({ text: errMsg, error: true });
     } finally {
       setSaving(false);
@@ -532,32 +582,14 @@ export default function SettingsHubPage() {
     if (!currentUser) return;
     setSaving(true);
     try {
-      const { error } = await supabase
-        .from('shift_swap_requests')
-        .update({
-          status,
-          reviewed_by: currentUser.id,
-          reviewed_at: new Date().toISOString(),
-        })
-        .eq('id', id);
-
+      const { data, error } = await supabase.rpc('review_shift_swap', {
+        p_swap_id: id,
+        p_status: status,
+      });
       if (error) throw error;
-
-      // If approved, swap user shift assignments
-      const swapReq = swapRequests.find((s) => s.id === id);
-      if (status === 'approved' && swapReq) {
-        logAuditAction(supabase, {
-          tenant_id: currentUser.tenant_id!,
-          actor_id: currentUser.id,
-          action_type: 'APPROVE_SHIFT_SWAP',
-          entity_name: 'shift_swap_requests',
-          entity_id: id,
-          details: {
-            requester_id: swapReq.requester_id,
-            target_user_id: swapReq.target_user_id,
-            requested_date: swapReq.requested_date,
-          },
-        });
+      const result = data as { success?: boolean; error?: string } | null;
+      if (result && result.success === false) {
+        throw new Error(result.error || 'Review failed');
       }
 
       setSwapRequests(
@@ -565,11 +597,18 @@ export default function SettingsHubPage() {
       );
 
       setMsg({
-        text: status === 'approved' ? 'Shift swap approved!' : 'Shift swap rejected.',
+        text:
+          status === 'approved'
+            ? isRtl
+              ? 'تم اعتماد التبديل وتطبيقه على تاريخ الوردية.'
+              : 'Shift swap approved and applied to the swap date.'
+            : isRtl
+              ? 'تم رفض طلب التبديل.'
+              : 'Shift swap rejected.',
         error: false,
       });
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Action failed';
+      const errMsg = extractRpcErrorMessage(err, isRtl ? 'تعذر مراجعة الطلب' : 'Action failed');
       setMsg({ text: errMsg, error: true });
     } finally {
       setSaving(false);
@@ -1094,6 +1133,45 @@ export default function SettingsHubPage() {
                     </div>
                   </div>
 
+                  {newShiftRosterType === 'rotational_2week' && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
+                      <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        {isRtl ? 'أيام الأسبوع ب' : 'Week B working days'}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { en: 'Sunday', ar: 'الأحد' },
+                          { en: 'Monday', ar: 'الاثنين' },
+                          { en: 'Tuesday', ar: 'الثلاثاء' },
+                          { en: 'Wednesday', ar: 'الأربعاء' },
+                          { en: 'Thursday', ar: 'الخميس' },
+                          { en: 'Friday', ar: 'الجمعة' },
+                          { en: 'Saturday', ar: 'السبت' },
+                        ].map((day) => {
+                          const isSelected = newShiftWeekBDays.includes(day.en);
+                          return (
+                            <button
+                              key={`b-${day.en}`}
+                              type="button"
+                              onClick={() =>
+                                setNewShiftWeekBDays((prev) =>
+                                  prev.includes(day.en) ? prev.filter((d) => d !== day.en) : [...prev, day.en]
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {isRtl ? day.ar : day.en.slice(0, 3)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Shift Working Days Selector */}
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
                     <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
@@ -1176,7 +1254,15 @@ export default function SettingsHubPage() {
                       className="gradient-btn px-5 py-2 rounded-xl text-xs font-bold text-white shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>{isRtl ? 'إضافة الوردية للنظام' : 'Create Shift Schedule'}</span>
+                      <span>
+                        {editingShiftId
+                          ? isRtl
+                            ? 'حفظ تعديل الوردية'
+                            : 'Save Shift Changes'
+                          : isRtl
+                            ? 'إضافة الوردية للنظام'
+                            : 'Create Shift Schedule'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1193,22 +1279,32 @@ export default function SettingsHubPage() {
                             {shift.name}
                           </span>
                           <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 font-sans block">
-                            {shift.start_time} — {shift.end_time}
-                            {shift.is_split && shift.split_start_time_2 && (
+                            <TimeRangeText start={shift.start_time} end={shift.end_time} />
+                            {shift.is_split && shift.split_start_time_2 && shift.split_end_time_2 && (
                               <span className="text-teal-600 dark:text-teal-400 block text-[10px]">
-                                & {shift.split_start_time_2} — {shift.split_end_time_2} (Split)
+                                & <TimeRangeText start={shift.split_start_time_2} end={shift.split_end_time_2} /> (Split)
                               </span>
                             )}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteShift(shift.id)}
-                          disabled={saving}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleEditShift(shift)}
+                            disabled={saving}
+                            className="p-1.5 text-slate-400 hover:text-emerald-600 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteShift(shift.id)}
+                            disabled={saving}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Shift Badges */}
@@ -1294,14 +1390,14 @@ export default function SettingsHubPage() {
                                     : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300'
                                 }`}
                               >
-                                {s.status}
+                                {swapStatusLabel(s.status, isRtl)}
                               </span>
                             </td>
                             <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400 max-w-xs truncate">
                               {s.notes || '-'}
                             </td>
                             <td className="py-2.5 px-3 text-center">
-                              {s.status === 'pending_admin' && (
+                              {(isAdminReviewableSwapStatus(s.status) || s.status === 'pending_peer') && (
                                 <div className="flex items-center justify-center gap-1.5">
                                   <button
                                     type="button"
