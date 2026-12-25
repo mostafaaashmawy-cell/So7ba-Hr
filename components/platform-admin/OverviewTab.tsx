@@ -28,6 +28,8 @@ import {
 } from '@/lib/types/database';
 import { SuperConsoleTab } from './SuperConsoleHeader';
 import MrrExplainerModal from './MrrExplainerModal';
+import { computePlatformMrr, getExpiredSeatAddons } from '@/lib/plans';
+import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface OverviewTabProps {
   tenants: TenantRecord[];
@@ -54,6 +56,7 @@ export default function OverviewTab({
   onSelectClient,
   onSelectOrder,
 }: OverviewTabProps) {
+  const { isRtl } = useLanguage();
   const [showMrrModal, setShowMrrModal] = React.useState(false);
   // 1. Calculate Core Financials
   const paidOrders = orders.filter((o) => o.payment_status === 'paid');
@@ -76,36 +79,16 @@ export default function OverviewTab({
   const payingClientsCount = new Set(paidOrders.map((o) => o.company_name || o.tenant_id)).size;
   const blendedCac = payingClientsCount > 0 ? Math.round(totalAdSpend / payingClientsCount) : 0;
 
-  // Normalized MRR calculation strictly based on actual verified paid orders:
-  // Annual order => actual amount / 12
-  // Semi-annual => actual amount / 6
-  // Monthly => actual amount / 1
-  let mrr = 0;
-  tenants.forEach((t) => {
-    if (t.subscription_status === 'active') {
-      const tenantOrders = paidOrders.filter(
-        (o) => o.tenant_id === t.id || o.company_name?.toLowerCase().trim() === t.name?.toLowerCase().trim()
-      );
-      const latestOrder = tenantOrders[0];
-      const orderAmount = latestOrder ? Number(latestOrder.amount) : 0;
-      if (orderAmount > 0) {
-        if (t.subscription_plan === 'monthly') {
-          mrr += orderAmount;
-        } else if (t.subscription_plan === 'semi_annual') {
-          mrr += orderAmount / 6;
-        } else {
-          // default annual / enterprise / custom
-          mrr += orderAmount / 12;
-        }
-      }
-    }
-  });
+  // Normalized MRR calculation via lib/plans.ts (main subscriptions + active seat add-ons, preserving legacy semi_annual)
+  const { totalMrr: mrr, totalArr: arr } = computePlatformMrr(tenants, orders);
+  const expiredSeatAddons = getExpiredSeatAddons(orders);
 
-  const arr = mrr * 12;
-
-  // 2. User & Seat Capacity
+  // 2. User & Seat Capacity (do NOT invent a 50-seat fallback for unlimited/null tenants)
   const totalUsers = tenants.reduce((sum, t) => sum + (t.user_count || 0), 0);
-  const totalSeatCapacity = tenants.reduce((sum, t) => sum + (t.max_employees || 50), 0);
+  const totalSeatCapacity = tenants.reduce(
+    (sum, t) => sum + (typeof t.max_employees === 'number' && t.max_employees > 0 ? t.max_employees : 0),
+    0
+  );
   const seatUtilizationRate = totalSeatCapacity > 0 ? Math.round((totalUsers / totalSeatCapacity) * 100) : 0;
 
   // 3. Expirations & Churn Pipeline
@@ -175,6 +158,37 @@ export default function OverviewTab({
           </button>
         </div>
       </div>
+
+      {/* Expired Extra Seats Add-On Alert Strip (manual owner review — max_employees NOT lowered automatically) */}
+      {expiredSeatAddons.length > 0 && (
+        <div
+          dir={isRtl ? 'rtl' : 'ltr'}
+          className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <span className="font-extrabold text-amber-800 dark:text-amber-300 block">
+                {isRtl
+                  ? `انتهت مدة ${expiredSeatAddons.length} إضافة مقاعد إضافية — بانتظار المراجعة اليدوية`
+                  : `${expiredSeatAddons.length} extra seats add-on expired — manual review needed`}
+              </span>
+              <span className="text-amber-700/90 dark:text-amber-400/90">
+                {isRtl
+                  ? 'لم يتم خفض الحد الأقصى للمقاعد تلقائياً. راجع مسار التجديدات لتجديد الإضافة أو تعديل المقاعد.'
+                  : 'Max seat quotas were NOT lowered automatically. Open the Renewal Pipeline to renew or adjust seats.'}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('pipeline')}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 cursor-pointer transition-all self-start sm:self-auto"
+          >
+            {isRtl ? 'مراجعة في مسار التجديدات' : 'Review in Pipeline'}
+          </button>
+        </div>
+      )}
 
       {/* 1. Executive Top Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -29,6 +29,7 @@ import {
 } from '@/lib/types/database';
 import { exportToCSV } from '@/lib/utils/csvExport';
 import MrrExplainerModal from './MrrExplainerModal';
+import { computePlatformMrr } from '@/lib/plans';
 
 interface FinancialsTabProps {
   orders: SubscriptionOrderRecord[];
@@ -83,28 +84,8 @@ export default function FinancialsTab({
   const ltv = paidClientsCount > 0 ? Math.round(totalRevenue / paidClientsCount) : 0;
   const ltvToCac = blendedCac > 0 ? (ltv / blendedCac).toFixed(1) : 'N/A';
 
-  // 4. Normalized MRR Calculation strictly based on verified paid orders:
-  let mrr = 0;
-  tenants.forEach((t) => {
-    if (t.subscription_status === 'active') {
-      const tenantOrders = paidOrders.filter(
-        (o) => o.tenant_id === t.id || o.company_name?.toLowerCase().trim() === t.name?.toLowerCase().trim()
-      );
-      const latestOrder = tenantOrders[0];
-      const amount = latestOrder ? Number(latestOrder.amount) : 0;
-      if (amount > 0) {
-        if (t.subscription_plan === 'monthly') {
-          mrr += amount;
-        } else if (t.subscription_plan === 'semi_annual') {
-          mrr += amount / 6;
-        } else {
-          mrr += amount / 12;
-        }
-      }
-    }
-  });
-
-  const arr = mrr * 12;
+  // 4. Normalized MRR Calculation via lib/plans.ts (includes active seat add-ons & preserves legacy semi_annual)
+  const { totalMrr: mrr, totalArr: arr } = computePlatformMrr(tenants, orders);
   const activeTenantsCount = tenants.filter((t) => t.subscription_status === 'active').length;
   const arpa = paidClientsCount > 0 ? Math.round(totalRevenue / paidClientsCount) : 0;
   const totalEmployees = tenants.reduce((sum, t) => sum + (t.user_count || 0), 0);

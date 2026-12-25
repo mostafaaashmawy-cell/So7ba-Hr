@@ -1,3 +1,5 @@
+import type { OrderKind, PlanTier } from '@/lib/plans';
+
 export type UserRole = 'employee' | 'manager' | 'super_admin';
 export type LeavePermType = 'leave' | 'permission';
 
@@ -356,11 +358,12 @@ export interface TenantRecord {
   id: string;
   name: string;
   plan: string;
+  plan_tier?: PlanTier | null;
   logo_url?: string | null;
   subscription_status?: 'active' | 'suspended' | 'expired';
   subscription_plan?: 'monthly' | 'semi_annual' | 'annual' | 'enterprise' | 'custom';
-  subscription_expires_at?: string;
-  max_employees?: number;
+  subscription_expires_at?: string | null;
+  max_employees?: number | null;
   contact_email?: string | null;
   contact_phone?: string | null;
   created_at?: string;
@@ -391,6 +394,9 @@ export interface TenantInvitationRecord {
   created_at?: string;
   created_by?: string | null;
   plan_type?: 'monthly' | 'semi_annual' | 'annual' | 'enterprise' | 'custom' | string;
+  plan_tier?: PlanTier | null;
+  extra_seats?: number | null;
+  extra_seat_unit_price?: number | null;
   amount_paid?: number;
   payment_method?: 'offline' | 'stripe' | 'paymob' | 'fawry' | 'cash' | 'bank_transfer' | string;
   notes?: string | null;
@@ -404,6 +410,11 @@ export interface SubscriptionOrderRecord {
   admin_email?: string | null;
   admin_phone?: string | null;
   plan_type: 'monthly' | 'semi_annual' | 'annual' | 'enterprise' | 'custom' | string;
+  plan_tier?: PlanTier | null;
+  order_kind?: OrderKind | null;
+  parent_order_id?: string | null;
+  extra_seats?: number | null;
+  extra_seat_unit_price?: number | null;
   billing_cycle?: string;
   amount: number;
   currency?: string;
@@ -413,6 +424,7 @@ export interface SubscriptionOrderRecord {
   invoice_date?: string;
   starts_at?: string | null;
   expires_at?: string | null;
+  applied_at?: string | null;
   notes?: string | null;
   invitation_id?: string | null;
   created_at?: string;
