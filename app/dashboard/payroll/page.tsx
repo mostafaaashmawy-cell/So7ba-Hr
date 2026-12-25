@@ -32,8 +32,6 @@ import HumAiLogo from '@/components/common/HumAiLogo';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { useRouter } from 'next/navigation';
 import {
-  calculateWorkingMinutes,
-  calculateShiftLatenessMinutes,
   getCairoDateString,
   getPayrollCycleForMonth,
 } from '@/lib/utils/dateUtils';
@@ -43,6 +41,15 @@ import {
   fetchApprovedLeaveDates,
 } from '@/lib/utils/payrollLeaves';
 import { evaluateAdvanceOverrideWarnings } from '@/lib/utils/advanceApprovalCheck';
+import { indexAssignments } from '@/lib/utils/effectiveShift';
+import {
+  computePayrollLateness,
+  computePayrollOvertimePay,
+  indexShifts,
+  resolveScheduleForEmployeeDate,
+} from '@/lib/utils/payrollShiftCalc';
+import { formatAdvanceReviewError } from '@/lib/utils/rpcError';
+import type { ShiftAssignmentRecord, ShiftRecord } from '@/lib/types/database';
 
 interface FinancialAdjustment {
   id: string;
@@ -400,7 +407,7 @@ export default function PayrollPage() {
       setOverridePrompt(null);
       await loadData();
     } catch (e: unknown) {
-      const errMsg = e instanceof Error ? e.message : 'Action failed';
+      const errMsg = formatAdvanceReviewError(e, isRtl);
       setMsg({ text: errMsg, error: true });
       setOverridePrompt(null);
       console.error(e);
@@ -459,6 +466,24 @@ export default function PayrollPage() {
 
       const cycleCutoff = Number(settings?.payroll_cycle_start_day || 1);
       const { startStr, endStr } = getPayrollCycleForMonth(selectedMonth, cycleCutoff);
+
+      const { data: shiftRows, error: shiftsErr } = await supabase
+        .from('shifts')
+        .select('*')
+        .eq('tenant_id', currentUser.tenant_id);
+      assertNoPayrollQueryError(shiftsErr, 'shift schedules', 'جداول الورديات', isRtl);
+
+      const { data: assignmentRows, error: assignmentErr } = await supabase
+        .from('shift_assignments')
+        .select('*')
+        .eq('tenant_id', currentUser.tenant_id)
+        .eq('user_id', emp.id)
+        .gte('assignment_date', startStr)
+        .lte('assignment_date', endStr);
+      assertNoPayrollQueryError(assignmentErr, 'shift assignments', 'تعيينات الورديات اليومية', isRtl);
+
+      const shiftsById = indexShifts((shiftRows || []) as ShiftRecord[]);
+      const assignments = indexAssignments((assignmentRows || []) as ShiftAssignmentRecord[]);
 
       // Check for saved payroll record for this employee and month
       const { data: existingRecord, error: existingErr } = await supabase
@@ -588,94 +613,20 @@ export default function PayrollPage() {
       const requiredHours = Number(emp.required_daily_hours ?? 8);
       const hourlyRate = dailyRate > 0 && requiredHours > 0 ? dailyRate / requiredHours : 0;
 
-      let latenessDeductions = 0;
-      let totalLateMinutes = 0;
-      const lateDetailsList: Array<{ date: string; delayMins: number; deduction: number }> = [];
-      const gracePeriod = Number(settings?.grace_period_mins ?? 15);
-      const latenessMode = settings?.lateness_mode || 'tiered';
-
-      if (checkins && checkins.length > 0 && dailyRate > 0) {
-        if (emp.is_flexible) {
-          // Flexible Work: evaluate accumulated session hours against required_daily_hours
-          checkins.forEach((c) => {
-            if (c.check_in_time && c.check_out_time) {
-              const workedMinutes = calculateWorkingMinutes(c.check_in_time, c.check_out_time);
-              const requiredMinutes = requiredHours * 60;
-              if (workedMinutes < requiredMinutes) {
-                const shortageMins = requiredMinutes - workedMinutes;
-                if (shortageMins > gracePeriod) {
-                  const shortageHours = shortageMins / 60;
-                  const dayDeduction = shortageHours * hourlyRate;
-                  latenessDeductions += dayDeduction;
-                  totalLateMinutes += shortageMins;
-                  lateDetailsList.push({
-                    date: c.date || (c.check_in_time ? c.check_in_time.slice(0, 10) : 'Day'),
-                    delayMins: shortageMins,
-                    deduction: Math.round(dayDeduction),
-                  });
-                }
-              }
-            }
-          });
-        } else {
-          // Shift-based / Fixed Schedule with overnight crossing midnight support
-          let shiftStartStr = '09:00';
-          let shiftEndStr = '17:00';
-
-          if (emp.custom_schedule_enabled && emp.custom_start_time) {
-            shiftStartStr = emp.custom_start_time;
-            shiftEndStr = emp.custom_end_time || '17:00';
-          } else if (emp.shift?.start_time) {
-            shiftStartStr = emp.shift.start_time;
-            shiftEndStr = emp.shift.end_time || '17:00';
-          } else if (settings?.work_start_time) {
-            shiftStartStr = settings.work_start_time;
-            shiftEndStr = settings.work_end_time || '17:00';
-          }
-
-          checkins.forEach((c) => {
-            if (c.check_in_time) {
-              const delayMins = calculateShiftLatenessMinutes(
-                c.check_in_time,
-                shiftStartStr,
-                shiftEndStr
-              );
-
-              if (delayMins > gracePeriod) {
-                totalLateMinutes += (delayMins - gracePeriod);
-                let dayDeduction = 0;
-                if (latenessMode === 'percentage_per_minute') {
-                  const extraMins = delayMins - gracePeriod;
-                  const rate = Number(settings?.minute_deduction_rate ?? 0.005);
-                  const deductionPct = Math.min(1.0, extraMins * rate);
-                  dayDeduction = deductionPct * dailyRate;
-                } else if (settings?.lateness_policy?.thresholds) {
-                  let maxDeductionPct = 0;
-                  settings.lateness_policy.thresholds.forEach(
-                    (rule: { mins: number; deduction: number }) => {
-                      if (delayMins >= rule.mins) {
-                        maxDeductionPct = Math.max(maxDeductionPct, rule.deduction);
-                      }
-                    }
-                  );
-                  dayDeduction = maxDeductionPct * dailyRate;
-                } else {
-                  dayDeduction = (delayMins / 60) * hourlyRate;
-                }
-                latenessDeductions += dayDeduction;
-                lateDetailsList.push({
-                  date: c.date || (c.check_in_time ? c.check_in_time.slice(0, 10) : 'Day'),
-                  delayMins,
-                  deduction: Math.round(dayDeduction),
-                });
-              }
-            }
-          });
-        }
-      }
-
+      const latenessResult = computePayrollLateness({
+        emp,
+        checkins,
+        dailyRate,
+        hourlyRate,
+        requiredHours,
+        settings,
+        assignments,
+        shiftsById,
+      });
+      const latenessDeductions = latenessResult.latenessDeductions;
+      const totalLateMinutes = latenessResult.totalLateMinutes;
+      const lateDetailsList = latenessResult.lateDetailsList;
       const lateDaysCount = lateDetailsList.length;
-      latenessDeductions = Math.round(latenessDeductions);
 
       // 4b. Fetch Approved Single-Day Leaves from `leaves_permissions` & Compute Unexcused Absence Days
       const { paidExcusedDates } = await fetchApprovedLeaveDates(supabase, {
@@ -717,28 +668,25 @@ export default function PayrollPage() {
         hireDate: emp.hire_date,
         contractEndDate: emp.contract_end_date,
         dailyRate,
+        isScheduledWorkDay: (dateIso) =>
+          resolveScheduleForEmployeeDate({
+            emp,
+            dateIso,
+            assignments,
+            shiftsById,
+            settings,
+          }).isWorkDay,
       });
 
-      // 5. Calculate Overtime if enabled
-      let overtimePay = 0;
-      if (settings?.enable_overtime !== false && checkins && hourlyRate > 0) {
-        checkins.forEach((c) => {
-          // Sessions where checkout was forgotten (auto-closed) do not qualify for unverified overtime
-          if (c.check_in_time && c.check_out_time && !c.is_missing_checkout) {
-            const workedHours = calculateWorkingMinutes(c.check_in_time, c.check_out_time) / 60;
-            if (workedHours > requiredHours) {
-              const extraHours = Math.min(workedHours - requiredHours, 6); // Max 6 hours overtime per shift statutory limit
-              if (settings?.overtime_calculation_mode === 'fixed_rate') {
-                overtimePay += extraHours * (Number(settings?.overtime_fixed_rate) || 50);
-              } else {
-                const multiplier = Number(settings?.overtime_rate_multiplier ?? 1.5);
-                overtimePay += extraHours * hourlyRate * multiplier;
-              }
-            }
-          }
-        });
-      }
-      overtimePay = Math.round(overtimePay);
+      const overtimePay = computePayrollOvertimePay({
+        emp,
+        checkins,
+        hourlyRate,
+        requiredHours,
+        settings,
+        assignments,
+        shiftsById,
+      });
 
       // 6. Night Shift Allowance if assigned to a night shift
       let nightShiftAllowance = 0;

@@ -18,6 +18,7 @@ import { AdvanceRecord, TenantSettings, UserProfile } from '@/lib/types/database
 import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { evaluateAdvanceOverrideWarnings } from '@/lib/utils/advanceApprovalCheck';
+import { formatAdvanceReviewError } from '@/lib/utils/rpcError';
 
 interface TeamAdvanceApprovalCenterProps {
   initialAdvances: AdvanceRecord[];
@@ -116,7 +117,7 @@ export default function TeamAdvanceApprovalCenter({
         error: false,
       });
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Action failed';
+      const errMsg = formatAdvanceReviewError(err, isRtl);
       setFeedback({ text: errMsg, error: true });
       setOverridePrompt(null);
     } finally {
