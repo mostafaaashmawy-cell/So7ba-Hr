@@ -30,10 +30,13 @@ export function canPeerRespond(params: {
 }
 
 export function canAdminReview(params: { role: string; status: string }): boolean {
-  if (params.role !== 'super_admin') return false;
-  return (
-    isAdminReviewableSwapStatus(params.status) || params.status === 'pending_peer'
-  );
+  if (params.role === 'super_admin') {
+    return isAdminReviewableSwapStatus(params.status) || params.status === 'pending_peer';
+  }
+  if (params.role === 'manager') {
+    return isAdminReviewableSwapStatus(params.status);
+  }
+  return false;
 }
 
 export function swapStatusLabel(status: string, isRtl: boolean): string {
@@ -42,7 +45,7 @@ export function swapStatusLabel(status: string, isRtl: boolean): string {
       return isRtl ? 'بانتظار رد الزميل' : 'Awaiting colleague';
     case 'pending_admin':
     case 'pending':
-      return isRtl ? 'بانتظار اعتماد المشرف' : 'Awaiting admin';
+      return isRtl ? 'بانتظار اعتماد المدير أو المشرف' : 'Awaiting manager or admin';
     case 'declined_by_peer':
       return isRtl ? 'رفضه الزميل' : 'Declined by colleague';
     case 'approved':

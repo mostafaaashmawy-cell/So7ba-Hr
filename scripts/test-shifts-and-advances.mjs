@@ -19,6 +19,15 @@ import {
   nextPeerSwapStatus,
 } from '../lib/utils/shiftSwapWorkflow.ts';
 import {
+  canEditWeeklyRosterAssignment,
+  canManageShiftTemplates,
+  canReviewShiftSwap,
+  isDirectReportOf,
+  isInTeamShiftSwap,
+  swapInvolvesDirectReport,
+  swapRequiresSuperAdminApproval,
+} from '../lib/utils/shiftPermissions.ts';
+import {
   employeeAdvanceCapMessage,
   extractRpcErrorMessage,
   formatAdvanceReviewError,
@@ -295,7 +304,176 @@ await runCase('swap peer accept/decline transitions and admin review gates', () 
   assert.equal(isAdminReviewableSwapStatus('pending'), true);
   assert.equal(isAdminReviewableSwapStatus('pending_peer'), false);
   assert.equal(canAdminReview({ role: 'super_admin', status: 'pending_admin' }), true);
-  assert.equal(canAdminReview({ role: 'manager', status: 'pending_admin' }), false);
+  assert.equal(canAdminReview({ role: 'manager', status: 'pending_admin' }), true);
+  assert.equal(canAdminReview({ role: 'manager', status: 'pending_peer' }), false);
+  assert.equal(canAdminReview({ role: 'employee', status: 'pending_admin' }), false);
+});
+
+await runCase('shift templates stay super_admin-only while managers edit direct-report roster rows', () => {
+  assert.equal(canManageShiftTemplates('super_admin'), true);
+  assert.equal(canManageShiftTemplates('manager'), false);
+  assert.equal(canManageShiftTemplates('employee'), false);
+
+  assert.equal(
+    isDirectReportOf({ managerId: 'mgr-1', employeeId: 'emp-1', employeeManagerId: 'mgr-1' }),
+    true
+  );
+  assert.equal(
+    isDirectReportOf({ managerId: 'mgr-1', employeeId: 'mgr-1', employeeManagerId: 'mgr-1' }),
+    false
+  );
+  assert.equal(
+    canEditWeeklyRosterAssignment({
+      role: 'manager',
+      actorId: 'mgr-1',
+      targetUserId: 'emp-1',
+      targetManagerId: 'mgr-1',
+    }),
+    true
+  );
+  assert.equal(
+    canEditWeeklyRosterAssignment({
+      role: 'manager',
+      actorId: 'mgr-1',
+      targetUserId: 'emp-2',
+      targetManagerId: 'mgr-2',
+    }),
+    false
+  );
+  assert.equal(
+    canEditWeeklyRosterAssignment({
+      role: 'manager',
+      actorId: 'mgr-1',
+      targetUserId: 'mgr-1',
+      targetManagerId: null,
+    }),
+    false
+  );
+  assert.equal(
+    canEditWeeklyRosterAssignment({
+      role: 'super_admin',
+      actorId: 'admin-1',
+      targetUserId: 'emp-2',
+      targetManagerId: 'mgr-2',
+    }),
+    true
+  );
+});
+
+await runCase('in-team swaps are manager-reviewable and cross-team swaps require super_admin', () => {
+  assert.equal(
+    isInTeamShiftSwap({
+      managerId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-2',
+      targetManagerId: 'mgr-1',
+    }),
+    true
+  );
+  assert.equal(
+    isInTeamShiftSwap({
+      managerId: 'mgr-1',
+      requesterId: 'mgr-1',
+      requesterManagerId: null,
+      targetUserId: 'emp-1',
+      targetManagerId: 'mgr-1',
+    }),
+    true
+  );
+  assert.equal(
+    isInTeamShiftSwap({
+      managerId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-9',
+      targetManagerId: 'mgr-2',
+    }),
+    false
+  );
+
+  assert.equal(
+    canReviewShiftSwap({
+      role: 'manager',
+      status: 'pending_admin',
+      actorId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-2',
+      targetManagerId: 'mgr-1',
+    }),
+    true
+  );
+  assert.equal(
+    canReviewShiftSwap({
+      role: 'manager',
+      status: 'pending',
+      actorId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'mgr-1',
+      targetManagerId: null,
+    }),
+    true
+  );
+  assert.equal(
+    canReviewShiftSwap({
+      role: 'manager',
+      status: 'pending_admin',
+      actorId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-9',
+      targetManagerId: 'mgr-2',
+    }),
+    false
+  );
+  assert.equal(
+    swapRequiresSuperAdminApproval({
+      role: 'manager',
+      status: 'pending_admin',
+      actorId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-9',
+      targetManagerId: 'mgr-2',
+    }),
+    true
+  );
+  assert.equal(
+    canReviewShiftSwap({
+      role: 'super_admin',
+      status: 'pending_admin',
+      actorId: 'admin-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-9',
+      targetManagerId: 'mgr-2',
+    }),
+    true
+  );
+  assert.equal(
+    swapInvolvesDirectReport({
+      managerId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-9',
+      targetManagerId: 'mgr-2',
+    }),
+    true
+  );
+  assert.equal(
+    canReviewShiftSwap({
+      role: 'manager',
+      status: 'pending_peer',
+      actorId: 'mgr-1',
+      requesterId: 'emp-1',
+      requesterManagerId: 'mgr-1',
+      targetUserId: 'emp-2',
+      targetManagerId: 'mgr-1',
+    }),
+    false
+  );
 });
 
 await runCase('advance cap message is localized and HTML5 max is not required', () => {
