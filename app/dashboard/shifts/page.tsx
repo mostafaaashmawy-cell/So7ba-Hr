@@ -34,7 +34,15 @@ import {
   isAdminReviewableSwapStatus,
   swapStatusLabel,
 } from '@/lib/utils/shiftSwapWorkflow';
-import { extractRpcErrorMessage } from '@/lib/utils/rpcError';
+import {
+  canEditWeeklyRosterAssignment,
+  canManageShiftTemplates,
+  canReviewShiftSwap,
+  isDirectReportOf,
+  swapInvolvesDirectReport,
+  swapRequiresSuperAdminApproval,
+} from '@/lib/utils/shiftPermissions';
+import { extractRpcErrorMessage, localizeBilingualRpcError } from '@/lib/utils/rpcError';
 
 interface ShiftWithHeadcount extends ShiftRecord {
   employeeCount: number;
@@ -99,7 +107,8 @@ export default function ShiftsManagementPage() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
 
-  const isAdmin = currentUser?.role === 'super_admin';
+  const isAdmin = canManageShiftTemplates(currentUser?.role);
+  const isManager = currentUser?.role === 'manager';
   const weekDates = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i)),
     [weekStart]
@@ -110,6 +119,29 @@ export default function ShiftsManagementPage() {
     assignments.forEach((row) => map.set(assignmentKey(row.user_id, row.assignment_date), row));
     return map;
   }, [assignments]);
+  const rosterEmployees = useMemo(() => {
+    if (!currentUser) return employees;
+    if (isAdmin) return employees;
+    return employees.filter((emp) =>
+      isDirectReportOf({
+        managerId: currentUser.id,
+        employeeId: emp.id,
+        employeeManagerId: emp.manager_id,
+      })
+    );
+  }, [currentUser, employees, isAdmin]);
+  const visibleSwapRequests = useMemo(() => {
+    if (!currentUser || isAdmin) return swapRequests;
+    return swapRequests.filter((swap) =>
+      swapInvolvesDirectReport({
+        managerId: currentUser.id,
+        requesterId: swap.requester_id,
+        requesterManagerId: swap.requester?.manager_id,
+        targetUserId: swap.target_user_id,
+        targetManagerId: swap.target_user?.manager_id,
+      })
+    );
+  }, [currentUser, isAdmin, swapRequests]);
 
   const fetchShiftsData = async () => {
     setLoading(true);
@@ -138,15 +170,11 @@ export default function ShiftsManagementPage() {
       .eq('tenant_id', profile.tenant_id)
       .order('start_time');
 
-    let usersQuery = supabase
+    const usersQuery = supabase
       .from('users')
       .select('id, full_name, shift_id, manager_id, job_title, custom_schedule_enabled, custom_start_time, custom_end_time, custom_work_days')
       .eq('tenant_id', profile.tenant_id)
       .order('full_name');
-
-    if (profile.role === 'manager') {
-      usersQuery = usersQuery.or(`id.eq.${profile.id},manager_id.eq.${profile.id}`);
-    }
 
     const { data: usersData } = await usersQuery;
     const userList = (usersData || []) as UserProfile[];
@@ -219,7 +247,7 @@ export default function ShiftsManagementPage() {
 
   const handleSaveShift = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !currentUser?.tenant_id || !isAdmin) return;
+    if (!form.name.trim() || !currentUser?.tenant_id || !canManageShiftTemplates(currentUser.role)) return;
 
     setSaving(true);
     setMsg(null);
@@ -273,7 +301,18 @@ export default function ShiftsManagementPage() {
   };
 
   const handleAssignDay = async (userId: string, dateIso: string, shiftId: string) => {
-    if (!isAdmin || !currentUser?.tenant_id) return;
+    if (!currentUser?.tenant_id) return;
+    const target = employees.find((emp) => emp.id === userId);
+    if (
+      !canEditWeeklyRosterAssignment({
+        role: currentUser.role,
+        actorId: currentUser.id,
+        targetUserId: userId,
+        targetManagerId: target?.manager_id,
+      })
+    ) {
+      return;
+    }
     setActionId(`${userId}-${dateIso}`);
     try {
       if (!shiftId) {
@@ -310,7 +349,22 @@ export default function ShiftsManagementPage() {
   };
 
   const handleReviewSwap = async (id: string, status: 'approved' | 'rejected') => {
-    if (!currentUser || !isAdmin) return;
+    if (!currentUser) return;
+    const swap = swapRequests.find((row) => row.id === id);
+    if (
+      !swap ||
+      !canReviewShiftSwap({
+        role: currentUser.role,
+        status: swap.status,
+        actorId: currentUser.id,
+        requesterId: swap.requester_id,
+        requesterManagerId: swap.requester?.manager_id,
+        targetUserId: swap.target_user_id,
+        targetManagerId: swap.target_user?.manager_id,
+      })
+    ) {
+      return;
+    }
     setActionId(id);
     setMsg(null);
 
@@ -339,13 +393,21 @@ export default function ShiftsManagementPage() {
       });
       fetchShiftsData();
     } catch (err: unknown) {
-      setMsg({ text: extractRpcErrorMessage(err, isRtl ? 'تعذر مراجعة الطلب' : 'Action failed'), error: true });
+      setMsg({
+        text: localizeBilingualRpcError(
+          extractRpcErrorMessage(err, isRtl ? 'تعذر مراجعة الطلب' : 'Action failed'),
+          isRtl
+        ),
+        error: true,
+      });
     } finally {
       setActionId(null);
     }
   };
 
-  const pendingSwaps = swapRequests.filter((r) => isAdminReviewableSwapStatus(r.status) || r.status === 'pending_peer');
+  const pendingSwaps = visibleSwapRequests.filter(
+    (r) => isAdminReviewableSwapStatus(r.status) || r.status === 'pending_peer'
+  );
 
   const toggleDay = (list: 'workDays' | 'weekBDays', day: string) => {
     setForm((prev) => {
@@ -376,8 +438,8 @@ export default function ShiftsManagementPage() {
                   ? 'إعداد الورديات، الجدول الأسبوعي، ومراجعة طلبات التبديل'
                   : 'Configure shifts, assign the weekly roster, and review swap requests.'
                 : isRtl
-                  ? 'عرض جداول الورديات لفريقك دون صلاحية التعديل'
-                  : 'Read-only view of your team shift roster.'}
+                  ? 'إدارة الجدول الأسبوعي وطلبات التبديل لفريقك المباشر. قوالب الورديات يديرها المشرف العام.'
+                  : 'Manage your direct team roster and swap requests. Shift templates are managed by Super Admin.'}
             </p>
           </div>
 
@@ -466,6 +528,14 @@ export default function ShiftsManagementPage() {
         </div>
 
         {activeTab === 'roster' && (
+          <div className="space-y-4">
+            {!isAdmin && (
+              <div className="cleariq-card p-3.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {isRtl
+                  ? 'قوالب الورديات للعرض فقط. المشرف العام يتولى إنشاءها وتعديلها وحذفها، بينما يدير المديرون جدول فريقهم وطلبات التبديل.'
+                  : 'Shift templates are read-only. Super Admin creates, edits, and deletes them, while managers run their team roster and swaps.'}
+              </div>
+            )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {shifts.map((shift) => (
               <div key={shift.id} className="cleariq-card p-5 cleariq-card-hover flex flex-col justify-between space-y-4">
@@ -536,6 +606,7 @@ export default function ShiftsManagementPage() {
               </div>
             ))}
           </div>
+          </div>
         )}
 
         {activeTab === 'weekly' && (
@@ -548,7 +619,7 @@ export default function ShiftsManagementPage() {
               >
                 {isRtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
               </button>
-              <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-200" dir="ltr">
                 {weekDates[0]} → {weekDates[6]}
               </div>
               <button
@@ -559,6 +630,13 @@ export default function ShiftsManagementPage() {
                 {isRtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </button>
             </div>
+            {isManager && (
+              <div className="px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                {isRtl
+                  ? 'يمكنك تعيين أو تعديل أو مسح ورديات موظفيك المباشرين لهذا الأسبوع.'
+                  : 'You can assign, edit, or clear date-specific shifts for your direct reports this week.'}
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-start text-xs border-collapse min-w-[720px]">
                 <thead>
@@ -567,14 +645,21 @@ export default function ShiftsManagementPage() {
                       {isRtl ? 'الموظف' : 'Employee'}
                     </th>
                     {weekDates.map((dateIso) => (
-                      <th key={dateIso} className="py-3 px-2 font-sans">
+                      <th key={dateIso} className="py-3 px-2 font-sans" dir="ltr">
                         {dateIso.slice(5)}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {employees.map((emp) => (
+                  {rosterEmployees.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-400">
+                        {isRtl ? 'لا يوجد موظفون في الجدول الأسبوعي.' : 'No employees on this weekly roster.'}
+                      </td>
+                    </tr>
+                  ) : (
+                  rosterEmployees.map((emp) => (
                     <tr key={emp.id}>
                       <td className="py-2 px-3 font-bold sticky start-0 bg-white dark:bg-slate-900 whitespace-nowrap">
                         {emp.full_name}
@@ -587,9 +672,15 @@ export default function ShiftsManagementPage() {
                           assignment: override ?? null,
                           shiftsById,
                         });
+                        const canEditCell = canEditWeeklyRosterAssignment({
+                          role: currentUser?.role,
+                          actorId: currentUser?.id,
+                          targetUserId: emp.id,
+                          targetManagerId: emp.manager_id,
+                        });
                         return (
                           <td key={dateIso} className="py-2 px-2 align-top">
-                            {isAdmin ? (
+                            {canEditCell ? (
                               <select
                                 value={override?.shift_id || ''}
                                 disabled={actionId === `${emp.id}-${dateIso}`}
@@ -620,7 +711,8 @@ export default function ShiftsManagementPage() {
                         );
                       })}
                     </tr>
-                  ))}
+                  ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -630,7 +722,7 @@ export default function ShiftsManagementPage() {
         {activeTab === 'swaps' && (
           <div className="cleariq-card overflow-hidden cleariq-card-hover">
             <div className="overflow-x-auto">
-              <table className="w-full text-start text-xs border-collapse">
+              <table className="w-full text-start text-xs border-collapse min-w-[720px]">
                 <thead>
                   <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                     <th className="py-3 px-4">{isRtl ? 'الموظف الطالب' : 'Requester'}</th>
@@ -642,14 +734,33 @@ export default function ShiftsManagementPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200 font-sans">
-                  {swapRequests.length === 0 ? (
+                  {visibleSwapRequests.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-slate-400">
                         {isRtl ? 'لا توجد طلبات تبديل ورديات مسجلة.' : 'No shift swap requests found.'}
                       </td>
                     </tr>
                   ) : (
-                    swapRequests.map((r) => (
+                    visibleSwapRequests.map((r) => {
+                      const canReview = canReviewShiftSwap({
+                        role: currentUser?.role,
+                        status: r.status,
+                        actorId: currentUser?.id,
+                        requesterId: r.requester_id,
+                        requesterManagerId: r.requester?.manager_id,
+                        targetUserId: r.target_user_id,
+                        targetManagerId: r.target_user?.manager_id,
+                      });
+                      const needsSuperAdmin = swapRequiresSuperAdminApproval({
+                        role: currentUser?.role,
+                        status: r.status,
+                        actorId: currentUser?.id,
+                        requesterId: r.requester_id,
+                        requesterManagerId: r.requester?.manager_id,
+                        targetUserId: r.target_user_id,
+                        targetManagerId: r.target_user?.manager_id,
+                      });
+                      return (
                       <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="py-3.5 px-4 font-bold text-slate-950 dark:text-white">
                           {r.requester?.full_name || 'Requester'}
@@ -657,7 +768,7 @@ export default function ShiftsManagementPage() {
                         <td className="py-3.5 px-4 font-bold text-slate-950 dark:text-white">
                           {r.target_user?.full_name || 'Peer'}
                         </td>
-                        <td className="py-3.5 px-4 font-sans font-bold">{r.requested_date}</td>
+                        <td className="py-3.5 px-4 font-sans font-bold" dir="ltr">{r.requested_date}</td>
                         <td className="py-3.5 px-4">
                           <span className="font-sans text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
                             {r.requester_shift?.name || 'Shift A'} ⇄ {r.target_shift?.name || 'Shift B'}
@@ -665,7 +776,7 @@ export default function ShiftsManagementPage() {
                         </td>
                         <td className="py-3.5 px-4">{swapStatusLabel(r.status, isRtl)}</td>
                         <td className="py-3.5 px-4 text-end">
-                          {isAdmin && (isAdminReviewableSwapStatus(r.status) || r.status === 'pending_peer') ? (
+                          {canReview ? (
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
@@ -684,12 +795,17 @@ export default function ShiftsManagementPage() {
                                 <X className="w-3.5 h-3.5 inline" /> {isRtl ? 'رفض' : 'Reject'}
                               </button>
                             </div>
+                          ) : needsSuperAdmin ? (
+                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                              {isRtl ? 'يتطلب موافقة المشرف العام' : 'Requires Super Admin approval'}
+                            </span>
                           ) : (
                             <span className="text-[10px] text-slate-400">{swapStatusLabel(r.status, isRtl)}</span>
                           )}
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
