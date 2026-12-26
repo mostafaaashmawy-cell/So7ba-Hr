@@ -124,6 +124,15 @@ export interface TenantSettings {
   payroll_cycle_start_day?: number; // e.g. 1 (1st to end of month) or 26 (26th to 25th)
   payroll_cycle_type?: 'calendar_month' | 'custom_cutoff';
   logo_url?: string | null;
+  allow_multiple_checkins_per_day?: boolean;
+}
+
+export interface HolidayRecord {
+  id: string;
+  tenant_id: string;
+  holiday_date: string;
+  name?: string | null;
+  created_at?: string;
 }
 
 export type AdjustmentType = 'bonus' | 'penalty' | 'deduction' | 'holiday_comp' | 'other';
@@ -194,6 +203,8 @@ export interface UserProfile {
   contract_end_date?: string | null;
   criminal_record_url?: string | null;
   annual_leave_allowance?: number | null;
+  casual_leave_allowance?: number | null;
+  sick_leave_allowance?: number | null;
   tenant_id?: string | null;
   tenant_name?: string | null;
 
@@ -265,6 +276,9 @@ export interface LeavePermissionRecord {
   type: LeavePermType;
   leave_sub_type?: 'annual' | 'casual' | 'sick' | 'unpaid' | string | null;
   date: string;
+  start_date?: string | null;
+  end_date?: string | null;
+  days_count?: number | null;
   status: string;
   timeframe?: string | null;
   excuse_time?: string | null;
@@ -312,6 +326,8 @@ export interface PayrollRecord {
   commission_deferred?: number;
   deferred_notes?: string | null;
   details?: Record<string, unknown> | null;
+  acknowledged_at?: string | null;
+  acknowledged_by?: string | null;
   created_at?: string;
   updated_at?: string;
   user?: UserProfile;

@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { LeavePermissionRecord, UserProfile } from '@/lib/types/database';
 import { formatDate } from '@/lib/utils/dateUtils';
+import { leaveRangeBounds } from '@/lib/utils/leaveWorkdays';
+import { remainingLeaveDays, type LeaveBalanceType } from '@/lib/utils/leaveBalances';
 import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 
@@ -77,6 +79,31 @@ export default function TeamRequestsApprovalCenter({
     setFeedback(null);
 
     try {
+      const member = membersMap.get(request.user_id) || request.user;
+      if (
+        request.type === 'leave' &&
+        request.leave_sub_type &&
+        request.leave_sub_type !== 'unpaid' &&
+        member
+      ) {
+        const leaveType = request.leave_sub_type as LeaveBalanceType;
+        if (leaveType === 'annual' || leaveType === 'casual' || leaveType === 'sick') {
+          const remaining = remainingLeaveDays({
+            profile: member,
+            records: requests.filter((row) => row.user_id === request.user_id && row.id !== request.id),
+            leaveType,
+          });
+          const requested = Number(request.days_count || 1);
+          if (remaining !== null && requested > remaining) {
+            throw new Error(
+              isRtl
+                ? `لا يمكن الاعتماد: الرصيد المتبقي (${remaining} يوم) أقل من أيام الطلب (${requested}).`
+                : `Cannot approve: remaining balance (${remaining} days) is less than requested days (${requested}).`
+            );
+          }
+        }
+      }
+
       const now = new Date().toISOString();
       const { error } = await supabase
         .from('leaves_permissions')
@@ -386,7 +413,13 @@ export default function TeamRequestsApprovalCenter({
 
                       {/* Target Date */}
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100">
-                        {formatDate(req.date)}
+                        {(() => {
+                          const bounds = leaveRangeBounds(req);
+                          if (bounds && bounds.start !== bounds.end) {
+                            return `${formatDate(bounds.start)} → ${formatDate(bounds.end)} (${req.days_count || 1})`;
+                          }
+                          return formatDate(req.date);
+                        })()}
                       </td>
 
                       {/* Timing Details */}

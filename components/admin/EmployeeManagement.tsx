@@ -101,7 +101,9 @@ export default function EmployeeManagement({
     contract_type: 'Full-Time',
     probation_period: 3,
     contract_end_date: '',
-    annual_leave_allowance: 21,
+    annual_leave_allowance: '' as number | '',
+    casual_leave_allowance: '' as number | '',
+    sick_leave_allowance: '' as number | '',
     // Remote, Flexible & Shift
     is_remote: false,
     is_flexible: false,
@@ -216,7 +218,9 @@ export default function EmployeeManagement({
       contract_type: u.contract_type || 'Full-Time',
       probation_period: Number(u.probation_period) || 3,
       contract_end_date: u.contract_end_date || '',
-      annual_leave_allowance: Number(u.annual_leave_allowance) || 21,
+      annual_leave_allowance: u.annual_leave_allowance ?? '',
+      casual_leave_allowance: u.casual_leave_allowance ?? '',
+      sick_leave_allowance: u.sick_leave_allowance ?? '',
       is_remote: !!u.is_remote,
       is_flexible: !!u.is_flexible,
       required_daily_hours: Number(u.required_daily_hours) || 8,
@@ -286,7 +290,12 @@ export default function EmployeeManagement({
           contract_type: editForm.contract_type || 'Full-Time',
           probation_period: editForm.probation_period || 3,
           contract_end_date: editForm.contract_end_date || null,
-          annual_leave_allowance: editForm.annual_leave_allowance || 21,
+          annual_leave_allowance:
+            editForm.annual_leave_allowance === '' ? null : Number(editForm.annual_leave_allowance),
+          casual_leave_allowance:
+            editForm.casual_leave_allowance === '' ? null : Number(editForm.casual_leave_allowance),
+          sick_leave_allowance:
+            editForm.sick_leave_allowance === '' ? null : Number(editForm.sick_leave_allowance),
           is_remote: editForm.is_remote,
           is_flexible: editForm.is_flexible,
           required_daily_hours: editForm.required_daily_hours,
@@ -1105,8 +1114,32 @@ export default function EmployeeManagement({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">{isRtl ? 'رصيد الإجازات السنوي (أيام)' : 'Annual Leave Allowance (Days)'}</label>
                   <input
                     type="number"
+                    min="0"
                     value={editForm.annual_leave_allowance}
-                    onChange={(e) => setEditForm({ ...editForm, annual_leave_allowance: Number(e.target.value) })}
+                    onChange={(e) => setEditForm({ ...editForm, annual_leave_allowance: e.target.value === '' ? '' : Number(e.target.value) })}
+                    placeholder={isRtl ? 'يحدده المسؤول' : 'Set by admin'}
+                    className="w-full bg-slate-50 border border-slate-300 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500 font-sans"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">{isRtl ? 'رصيد الإجازة العارضة (أيام)' : 'Casual Leave Allowance (Days)'}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.casual_leave_allowance}
+                    onChange={(e) => setEditForm({ ...editForm, casual_leave_allowance: e.target.value === '' ? '' : Number(e.target.value) })}
+                    placeholder={isRtl ? 'يحدده المسؤول' : 'Set by admin'}
+                    className="w-full bg-slate-50 border border-slate-300 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500 font-sans"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">{isRtl ? 'رصيد الإجازة المرضية (أيام)' : 'Sick Leave Allowance (Days)'}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.sick_leave_allowance}
+                    onChange={(e) => setEditForm({ ...editForm, sick_leave_allowance: e.target.value === '' ? '' : Number(e.target.value) })}
+                    placeholder={isRtl ? 'يحدده المسؤول' : 'Set by admin'}
                     className="w-full bg-slate-50 border border-slate-300 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700 dark:placeholder:text-slate-500 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-white focus:outline-none focus:border-emerald-500 font-sans"
                   />
                 </div>

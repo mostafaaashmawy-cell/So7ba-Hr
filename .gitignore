@@ -41,6 +41,7 @@ scripts/test*
 !scripts/test-payroll-leaves.mjs
 !scripts/test-plans.mjs
 !scripts/test-shifts-and-advances.mjs
+!scripts/test-phase1-hr.mjs
 scripts/debug*
 scripts/inspect*
 scripts/capture*

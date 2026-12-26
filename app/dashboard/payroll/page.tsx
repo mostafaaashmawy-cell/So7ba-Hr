@@ -31,25 +31,12 @@ import { useTenantSettings } from '@/lib/context/SettingsContext';
 import HumAiLogo from '@/components/common/HumAiLogo';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { useRouter } from 'next/navigation';
-import {
-  getCairoDateString,
-  getPayrollCycleForMonth,
-} from '@/lib/utils/dateUtils';
-import {
-  assertNoPayrollQueryError,
-  computePayrollAbsence,
-  fetchApprovedLeaveDates,
-} from '@/lib/utils/payrollLeaves';
+import { getCairoDateString } from '@/lib/utils/dateUtils';
+import { assertNoPayrollQueryError } from '@/lib/utils/payrollLeaves';
 import { evaluateAdvanceOverrideWarnings } from '@/lib/utils/advanceApprovalCheck';
-import { indexAssignments } from '@/lib/utils/effectiveShift';
-import {
-  computePayrollLateness,
-  computePayrollOvertimePay,
-  indexShifts,
-  resolveScheduleForEmployeeDate,
-} from '@/lib/utils/payrollShiftCalc';
+import { compileEmployeePayrollFromDb } from '@/lib/utils/payrollCompile';
 import { formatAdvanceReviewError } from '@/lib/utils/rpcError';
-import type { ShiftAssignmentRecord, ShiftRecord } from '@/lib/types/database';
+import BulkPayrollRun from '@/components/admin/BulkPayrollRun';
 
 interface FinancialAdjustment {
   id: string;
@@ -159,6 +146,7 @@ export default function PayrollPage() {
   const [payslipData, setPayslipData] = useState<PayslipData | null>(null);
   const [showPayslip, setShowPayslip] = useState(false);
   const [customPartialCommission, setCustomPartialCommission] = useState<number | ''>('');
+  const [payrollView, setPayrollView] = useState<'single' | 'bulk'>('single');
 
   const enableAdvances = isFeatureEnabled('enable_advances');
   const enableCommissions = isFeatureEnabled('enable_commissions');
@@ -457,7 +445,6 @@ export default function PayrollPage() {
       const emp = employees.find((e) => e.id === selectedEmployee);
       if (!emp) throw new Error('Employee record missing');
 
-      // 0. Load Tenant Settings & Financial Cycle Cutoff Day
       const { data: tenantSettings, error: settingsErr } = await supabase
         .from('tenant_settings')
         .select('*')
@@ -468,332 +455,20 @@ export default function PayrollPage() {
       const settings: TenantSettings | null =
         (tenantSettings as TenantSettings) || globalSettings;
 
-      const cycleCutoff = Number(settings?.payroll_cycle_start_day || 1);
-      const { startStr, endStr } = getPayrollCycleForMonth(selectedMonth, cycleCutoff);
-
-      const { data: shiftRows, error: shiftsErr } = await supabase
-        .from('shifts')
-        .select('*')
-        .eq('tenant_id', currentUser.tenant_id);
-      assertNoPayrollQueryError(shiftsErr, 'shift schedules', 'جداول الورديات', isRtl);
-
-      const { data: assignmentRows, error: assignmentErr } = await supabase
-        .from('shift_assignments')
-        .select('*')
-        .eq('tenant_id', currentUser.tenant_id)
-        .eq('user_id', emp.id)
-        .gte('assignment_date', startStr)
-        .lte('assignment_date', endStr);
-      assertNoPayrollQueryError(assignmentErr, 'shift assignments', 'تعيينات الورديات اليومية', isRtl);
-
-      const shiftsById = indexShifts((shiftRows || []) as ShiftRecord[]);
-      const assignments = indexAssignments((assignmentRows || []) as ShiftAssignmentRecord[]);
-
-      // Check for saved payroll record for this employee and month
-      const { data: existingRecord, error: existingErr } = await supabase
-        .from('payroll_records')
-        .select('*')
-        .eq('tenant_id', currentUser.tenant_id)
-        .eq('user_id', emp.id)
-        .eq('month', selectedMonth)
-        .maybeSingle();
-      assertNoPayrollQueryError(existingErr, 'saved payroll record', 'مسير الراتب المحفوظ', isRtl);
-
-      // Check previous month for carried deferred commission
-      const [yNum, mNum] = selectedMonth.split('-').map(Number);
-      const lastDay = new Date(yNum, mNum, 0).getDate();
-      const prevMonthIndex = mNum - 2;
-      const prevYear = prevMonthIndex < 0 ? yNum - 1 : yNum;
-      const prevMonthNum = prevMonthIndex < 0 ? 12 : prevMonthIndex + 1;
-      const prevMonthStr = `${prevYear}-${String(prevMonthNum).padStart(2, '0')}`;
-
-      const { data: prevRecord, error: prevErr } = await supabase
-        .from('payroll_records')
-        .select('commission_deferred')
-        .eq('tenant_id', currentUser.tenant_id)
-        .eq('user_id', emp.id)
-        .eq('month', prevMonthStr)
-        .maybeSingle();
-      assertNoPayrollQueryError(prevErr, 'previous month commission', 'عمولات الشهر السابق المؤجلة', isRtl);
-
-      const carriedDeferredCommission = Number(prevRecord?.commission_deferred || 0);
-
-      // 1. Fetch Verified Sales from sales_logs with tenant_id and financial cycle date filters
-      let totalSales = 0;
-      let empCommissionRate = 0;
-      let commission = 0;
-
-      if (settings?.enable_commissions !== false) {
-        const { data: sales, error: salesErr } = await supabase
-          .from('sales_logs')
-          .select('amount')
-          .eq('tenant_id', currentUser.tenant_id)
-          .eq('user_id', emp.id)
-          .eq('status', 'approved')
-          .gte('date', startStr)
-          .lte('date', endStr);
-        assertNoPayrollQueryError(salesErr, 'sales commissions', 'سجل المبيعات والعمولات', isRtl);
-
-        totalSales = sales
-          ? sales.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0)
-          : 0;
-
-        empCommissionRate = Number(emp.commission_rate ?? 5);
-        commission = totalSales * (empCommissionRate / 100);
-      }
-
-      // 2. Fetch Adjustments (Approved Bonuses & Penalties)
-      const { data: userAdj, error: adjErr } = await supabase
-        .from('financial_adjustments')
-        .select('amount, type, status')
-        .eq('tenant_id', currentUser.tenant_id)
-        .eq('user_id', emp.id)
-        .eq('status', 'approved')
-        .gte('month', startStr)
-        .lte('month', endStr);
-      assertNoPayrollQueryError(adjErr, 'financial adjustments', 'المكافآت والجزاءات المالية', isRtl);
-
-      let bonuses = 0;
-      let penalties = 0;
-      if (userAdj) {
-        userAdj.forEach((a) => {
-          if (a.type === 'bonus' || a.type === 'holiday_comp') {
-            bonuses += Number(a.amount ?? 0);
-          }
-          if (a.type === 'deduction' || (a.type as string) === 'penalty') {
-            penalties += Number(a.amount ?? 0);
-          }
-        });
-      }
-
-      // 3. Fetch Automatically Approved Advances
-      let totalAdvances = 0;
-      if (settings?.enable_advances !== false) {
-        const { data: userAdv, error: advErr } = await supabase
-          .from('advances')
-          .select('amount')
-          .eq('tenant_id', currentUser.tenant_id)
-          .eq('user_id', emp.id)
-          .eq('month', startStr)
-          .eq('status', 'approved');
-        assertNoPayrollQueryError(advErr, 'salary advances', 'السلف المعتمدة', isRtl);
-
-        totalAdvances = userAdv
-          ? userAdv.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0)
-          : 0;
-      }
-
-      // 4. Fetch Attendance & Compute Lateness / Work Shortage
-      const { data: checkins, error: attErr } = await supabase
-        .from('attendance')
-        .select('*')
-        .eq('tenant_id', currentUser.tenant_id)
-        .eq('user_id', emp.id)
-        .gte('date', startStr)
-        .lte('date', endStr);
-      assertNoPayrollQueryError(attErr, 'attendance records', 'سجلات الحضور والانصراف', isRtl);
-
-      const fullBasicSalary = Number(emp.basic_salary ?? 0);
-      let empBasicSalary = fullBasicSalary;
-      let isProrated = false;
-      let proratedDays = lastDay;
-
-      // Mid-Month Hire Proration (e.g. joined after start of month)
-      if (emp.hire_date && emp.hire_date > startStr) {
-        const hireD = new Date(emp.hire_date);
-        const activeDays = Math.max(1, lastDay - hireD.getDate() + 1);
-        empBasicSalary = Math.round((activeDays / lastDay) * fullBasicSalary);
-        isProrated = true;
-        proratedDays = activeDays;
-      } else if (emp.contract_end_date && emp.contract_end_date < endStr && emp.contract_end_date >= startStr) {
-        const endD = new Date(emp.contract_end_date);
-        const activeDays = Math.max(1, endD.getDate());
-        empBasicSalary = Math.round((activeDays / lastDay) * fullBasicSalary);
-        isProrated = true;
-        proratedDays = activeDays;
-      }
-
-      const dailyRate = fullBasicSalary > 0 ? fullBasicSalary / 30 : 0;
-      const requiredHours = Number(emp.required_daily_hours ?? 8);
-      const hourlyRate = dailyRate > 0 && requiredHours > 0 ? dailyRate / requiredHours : 0;
-
-      const latenessResult = computePayrollLateness({
+      const compiled = await compileEmployeePayrollFromDb(supabase, {
         emp,
-        checkins,
-        dailyRate,
-        hourlyRate,
-        requiredHours,
-        settings,
-        assignments,
-        shiftsById,
-      });
-      const latenessDeductions = latenessResult.latenessDeductions;
-      const totalLateMinutes = latenessResult.totalLateMinutes;
-      const lateDetailsList = latenessResult.lateDetailsList;
-      const lateDaysCount = lateDetailsList.length;
-
-      // 4b. Fetch Approved Single-Day Leaves from `leaves_permissions` & Compute Unexcused Absence Days
-      const { paidExcusedDates } = await fetchApprovedLeaveDates(supabase, {
         tenantId: currentUser.tenant_id,
-        userId: emp.id,
-        startStr,
-        endStr,
+        selectedMonth,
+        settings,
         isRtl,
       });
 
-      const todayCairoStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-
-      const scheduledWorkDays: string[] =
-        emp.custom_schedule_enabled && emp.custom_work_days && emp.custom_work_days.length > 0
-          ? emp.custom_work_days
-          : emp.shift?.work_days && emp.shift.work_days.length > 0
-            ? emp.shift.work_days
-            : settings?.work_days && settings.work_days.length > 0
-              ? settings.work_days
-              : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-
-      const attendedDatesSet = new Set<string>();
-      if (checkins) {
-        checkins.forEach((c) => {
-          if (c.date) attendedDatesSet.add(c.date);
-          else if (c.check_in_time) {
-            attendedDatesSet.add(c.check_in_time.slice(0, 10));
-          }
-        });
-      }
-
-      const { absentDatesList, absentDaysCount, absenceDeductions } = computePayrollAbsence({
-        startStr,
-        endStr,
-        todayCairoStr,
-        scheduledWorkDays,
-        attendedDatesSet,
-        paidExcusedDates,
-        hireDate: emp.hire_date,
-        contractEndDate: emp.contract_end_date,
-        dailyRate,
-        isScheduledWorkDay: (dateIso) =>
-          resolveScheduleForEmployeeDate({
-            emp,
-            dateIso,
-            assignments,
-            shiftsById,
-            settings,
-          }).isWorkDay,
-      });
-
-      const overtimePay = computePayrollOvertimePay({
-        emp,
-        checkins,
-        hourlyRate,
-        requiredHours,
-        settings,
-        assignments,
-        shiftsById,
-      });
-
-      // 6. Night Shift Allowance if assigned to a night shift
-      let nightShiftAllowance = 0;
-      if (emp.shift?.night_shift_allowance && Number(emp.shift.night_shift_allowance) > 0) {
-        nightShiftAllowance = Math.round(Number(emp.shift.night_shift_allowance));
-      }
-
-      // 7. Insurance deductions with enable_insurances guard
-      let socialIns = 0;
-      let healthIns = 0;
-      if (settings?.enable_insurances !== false) {
-        socialIns = Number(emp.social_insurance ?? 0);
-        healthIns = Number(emp.health_insurance ?? 0);
-      }
-
-      // 8. Commission Totals & Deferred Carryover
-      const earnedCommission = Math.round(commission);
-      const commissionTotal = earnedCommission + carriedDeferredCommission;
-      let commissionPaid = commissionTotal;
-      let commissionDeferred = 0;
-
-      if (existingRecord) {
-        if (existingRecord.commission_paid !== null && existingRecord.commission_paid !== undefined) {
-          commissionPaid = Number(existingRecord.commission_paid);
-          commissionDeferred = Number(existingRecord.commission_deferred ?? (commissionTotal - commissionPaid));
-        }
-      }
-
-      // Compute Employee Payout Account info string
-      let accountInfo: string | null = null;
-      if (emp.iban) {
-        accountInfo = `IBAN: ${emp.iban}`;
-      } else if (emp.bank_account_number) {
-        accountInfo = `${emp.bank_name || 'Bank'}: ${emp.bank_account_number}`;
-      } else if (emp.instapay_handle) {
-        accountInfo = `InstaPay: ${emp.instapay_handle}`;
-      } else if (emp.wallet_phone_number) {
-        accountInfo = `Wallet: ${emp.wallet_phone_number}`;
-      } else if (emp.fawry_mobile_number) {
-        accountInfo = `Fawry: ${emp.fawry_mobile_number}`;
-      }
-
-      // 9. Income Tax deduction with enable_income_tax guard and per-employee rate
-      let incomeTax = 0;
-      const grossEarnings = empBasicSalary + commissionPaid + bonuses + overtimePay + nightShiftAllowance;
-      if (settings?.enable_income_tax !== false && Number(emp.income_tax_rate ?? 0) > 0) {
-        const taxableBase = Math.max(0, grossEarnings - socialIns);
-        incomeTax = Math.round(taxableBase * (Number(emp.income_tax_rate) / 100));
-      }
-
-      // Final calculations without NaN propagation
-      const totalDeductions = Math.round(
-        penalties + totalAdvances + latenessDeductions + absenceDeductions + socialIns + healthIns + incomeTax
-      );
-      const netPay = Math.max(0, grossEarnings - totalDeductions);
-
       setPayslipData({
-        employeeId: emp.id,
-        employeeName: emp.full_name,
-        departmentName:
-          ((emp as unknown) as { department?: { name?: string } }).department?.name ||
-          'Operations',
-        jobTitle: emp.job_title || 'Staff',
-        basicSalary: empBasicSalary,
-        isProrated,
-        proratedDays,
-        cycleStartDate: startStr,
-        cycleEndDate: endStr,
-        cycleStartDay: cycleCutoff,
-        commissionRate: empCommissionRate,
-        commission: earnedCommission,
-        carriedDeferredCommission,
-        commissionTotal,
-        commissionPaid,
-        commissionDeferred,
-        totalSales: Math.round(totalSales),
-        bonuses: Math.round(bonuses),
-        overtime: overtimePay,
-        nightShiftAllowance,
-        penalties: Math.round(penalties),
-        advances: Math.round(totalAdvances),
-        latenessDeductions,
-        lateDaysCount,
-        totalLateMinutes: Math.round(totalLateMinutes),
-        lateDetailsList,
-        absenceDeductions,
-        absentDaysCount,
-        absentDatesList,
-        incomeTax,
-        socialInsurance: Math.round(socialIns),
-        healthInsurance: Math.round(healthIns),
-        grossEarnings: Math.round(grossEarnings),
-        totalDeductions: Math.round(totalDeductions),
-        netPay: Math.round(netPay),
-        month: selectedMonth,
-        paymentStatus: existingRecord?.payment_status || 'unpaid',
-        paymentMethod: existingRecord?.payment_method || emp.payment_method || emp.payout_method || 'bank_transfer',
-        paidAt: existingRecord?.paid_at || null,
-        paidBy: existingRecord?.paid_by || null,
-        employeeAccountInfo: accountInfo,
+        ...compiled,
+        paymentStatus: compiled.paymentStatus || 'unpaid',
       });
 
-      setCustomPartialCommission(commissionPaid);
+      setCustomPartialCommission(compiled.commissionPaid);
       setShowPayslip(true);
     } catch (e: unknown) {
       setPayslipData(null);
@@ -1467,6 +1142,45 @@ export default function PayrollPage() {
 
         {!showPayslip && (
           <div className="space-y-6 print:hidden">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setPayrollView('single')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  payrollView === 'single'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {isRtl ? 'احتساب موظف واحد' : 'Single Employee Calculator'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPayrollView('bulk')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  payrollView === 'bulk'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {isRtl ? 'تشغيل رواتب الشهر للجميع' : 'Bulk Monthly Payroll Run'}
+              </button>
+            </div>
+
+            {payrollView === 'bulk' && currentUser?.tenant_id && (
+              <BulkPayrollRun
+                tenantId={currentUser.tenant_id}
+                actorId={currentUser.id}
+                employees={employees}
+                selectedMonth={selectedMonth}
+                onMonthChange={setSelectedMonth}
+                settings={globalSettings}
+                isRtl={isRtl}
+              />
+            )}
+
+            {payrollView === 'single' && (
+            <>
             {/* Top Config Engine Card */}
             <div id="payslips" className="cleariq-card p-6 cleariq-card-hover space-y-4 scroll-mt-24">
               <div>
@@ -1829,6 +1543,8 @@ export default function PayrollPage() {
                 </div>
               </div>
             </div>
+            </>
+            )}
           </div>
         )}
 

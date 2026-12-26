@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { expandLeaveDatesInRange } from './leaveWorkdays.ts';
 
 export class PayrollDataFetchError extends Error {
   readonly sourceKey: string;
@@ -33,14 +34,18 @@ export interface ApprovedLeaveDatesResult {
 
 interface LeavePermissionRow {
   date: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
   type: string | null;
   status: string | null;
   leave_sub_type: string | null;
 }
 
 /**
- * Queries `public.leaves_permissions` for single-day approved leave rows (`type = 'leave'`,
- * `status IN ('active', 'approved')`) inside `[startStr, endStr]`.
+ * Queries `public.leaves_permissions` for approved leave rows (`type = 'leave'`,
+ * `status IN ('active', 'approved')`) that overlap `[startStr, endStr]`.
+ * Multi-day ranges expand to every calendar date in the overlap so payroll
+ * continues to excuse absences day by day. Legacy single-day rows keep using `date`.
  *
  * - `active` is the current approved status; `approved` is legacy — both count.
  * - `pending` and `rejected` never excuse an absence.
@@ -60,12 +65,11 @@ export async function fetchApprovedLeaveDates(
 
   const { data, error } = await supabase
     .from('leaves_permissions')
-    .select('date, type, status, leave_sub_type')
+    .select('date, start_date, end_date, type, status, leave_sub_type')
     .eq('tenant_id', tenantId)
     .eq('user_id', userId)
     .eq('type', 'leave')
     .in('status', ['active', 'approved'])
-    .gte('date', startStr)
     .lte('date', endStr);
 
   assertNoPayrollQueryError(error, 'approved leaves', 'الإجازات المعتمدة', isRtl);
@@ -74,14 +78,16 @@ export async function fetchApprovedLeaveDates(
   const unpaidLeaveDates = new Set<string>();
 
   for (const row of (data ?? []) as LeavePermissionRow[]) {
-    if (!row.date || row.type !== 'leave') continue;
+    if (row.type !== 'leave') continue;
     if (row.status !== 'active' && row.status !== 'approved') continue;
 
-    const normalizedDate = row.date.slice(0, 10);
-    if (row.leave_sub_type === 'unpaid') {
-      unpaidLeaveDates.add(normalizedDate);
-    } else {
-      paidExcusedDates.add(normalizedDate);
+    const expanded = expandLeaveDatesInRange(row, startStr, endStr);
+    for (const normalizedDate of expanded) {
+      if (row.leave_sub_type === 'unpaid') {
+        unpaidLeaveDates.add(normalizedDate);
+      } else {
+        paidExcusedDates.add(normalizedDate);
+      }
     }
   }
 

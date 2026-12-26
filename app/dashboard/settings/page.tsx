@@ -10,6 +10,7 @@ import {
   BranchLocation,
   ShiftRecord,
   ShiftSwapRequestRecord,
+  HolidayRecord,
 } from '@/lib/types/database';
 import {
   Settings,
@@ -153,6 +154,10 @@ export default function SettingsHubPage() {
     'Wednesday',
     'Thursday',
   ]);
+  const [allowMultipleCheckins, setAllowMultipleCheckins] = useState(false);
+  const [holidays, setHolidays] = useState<HolidayRecord[]>([]);
+  const [newHolidayDate, setNewHolidayDate] = useState('');
+  const [newHolidayName, setNewHolidayName] = useState('');
 
   // Shifts Engine
   const [shifts, setShifts] = useState<ShiftRecord[]>([]);
@@ -295,6 +300,9 @@ export default function SettingsHubPage() {
           if (s.work_start_time) setWorkStartTime(s.work_start_time);
           if (s.work_end_time) setWorkEndTime(s.work_end_time);
           if (s.work_days) setWorkDays(s.work_days);
+          if (s.allow_multiple_checkins_per_day !== undefined) {
+            setAllowMultipleCheckins(Boolean(s.allow_multiple_checkins_per_day));
+          }
           if (s.branches && s.branches.length > 0) setBranches(s.branches);
           if (s.grace_period_mins !== undefined) setGracePeriodMins(s.grace_period_mins);
           if (s.lateness_mode) setLatenessMode(s.lateness_mode);
@@ -370,6 +378,13 @@ export default function SettingsHubPage() {
           .order('created_at', { ascending: false });
 
         if (swapData) setSwapRequests(swapData as ShiftSwapRequestRecord[]);
+
+        const { data: holidayRows } = await supabase
+          .from('holidays')
+          .select('*')
+          .eq('tenant_id', profile.tenant_id)
+          .order('holiday_date', { ascending: true });
+        if (holidayRows) setHolidays(holidayRows as HolidayRecord[]);
       }
       setLoading(false);
     };
@@ -377,6 +392,37 @@ export default function SettingsHubPage() {
     fetchAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleAddHoliday = async () => {
+    if (!currentUser?.tenant_id || !newHolidayDate) return;
+    const { data, error } = await supabase
+      .from('holidays')
+      .insert({
+        tenant_id: currentUser.tenant_id,
+        holiday_date: newHolidayDate,
+        name: newHolidayName.trim() || null,
+      })
+      .select()
+      .single();
+    if (error) {
+      setMsg({ text: error.message, error: true });
+      return;
+    }
+    if (data) {
+      setHolidays((prev) => [...prev, data as HolidayRecord].sort((a, b) => a.holiday_date.localeCompare(b.holiday_date)));
+      setNewHolidayDate('');
+      setNewHolidayName('');
+    }
+  };
+
+  const handleDeleteHoliday = async (id: string) => {
+    const { error } = await supabase.from('holidays').delete().eq('id', id);
+    if (error) {
+      setMsg({ text: error.message, error: true });
+      return;
+    }
+    setHolidays((prev) => prev.filter((row) => row.id !== id));
+  };
 
   const toggleDay = (day: string) => {
     if (workDays.includes(day)) {
@@ -635,6 +681,7 @@ export default function SettingsHubPage() {
       work_start_time: workStartTime,
       work_end_time: workEndTime,
       work_days: workDays,
+      allow_multiple_checkins_per_day: Boolean(allowMultipleCheckins),
       branches: branches || [],
       grace_period_mins: Number(gracePeriodMins || 15),
       lateness_mode: latenessMode || 'tiered',
@@ -1033,6 +1080,88 @@ export default function SettingsHubPage() {
                     </div>
                   </label>
                 </div>
+              </div>
+
+              <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-200">
+                    {isRtl ? 'العطلات الرسمية للشركة' : 'Company Public Holidays'}
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isRtl
+                      ? 'تُستبعد هذه الأيام عند احتساب أيام عمل الإجازة متعددة الأيام.'
+                      : 'These dates are excluded when counting workdays for multi-day leave.'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="date"
+                    value={newHolidayDate}
+                    onChange={(e) => setNewHolidayDate(e.target.value)}
+                    className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                  <input
+                    type="text"
+                    value={newHolidayName}
+                    onChange={(e) => setNewHolidayName(e.target.value)}
+                    placeholder={isRtl ? 'اسم العطلة' : 'Holiday name'}
+                    className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddHoliday}
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white"
+                  >
+                    {isRtl ? 'إضافة عطلة' : 'Add Holiday'}
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {holidays.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">
+                      {isRtl ? 'لا توجد عطلات رسمية مسجلة.' : 'No public holidays configured yet.'}
+                    </p>
+                  ) : (
+                    holidays.map((holiday) => (
+                      <div
+                        key={holiday.id}
+                        className="flex items-center justify-between p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                      >
+                        <span className="font-bold">
+                          {holiday.holiday_date}
+                          {holiday.name ? ` — ${holiday.name}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHoliday(holiday.id)}
+                          className="text-rose-600 font-bold"
+                        >
+                          {isRtl ? 'حذف' : 'Delete'}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowMultipleCheckins}
+                    onChange={(e) => setAllowMultipleCheckins(e.target.checked)}
+                    className="mt-0.5 w-4 h-4"
+                  />
+                  <div>
+                    <span className="text-xs font-bold block">
+                      {isRtl ? 'السماح بعدة جلسات حضور في نفس اليوم' : 'Allow multiple check-ins per day'}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                      {isRtl
+                        ? 'عند الإيقاف، لا يمكن للموظف تسجيل حضور جديد بعد إكمال حضور وانصراف في نفس اليوم.'
+                        : 'When off, an employee cannot start another check-in after completing check-in and check-out on the same day.'}
+                    </span>
+                  </div>
+                </label>
               </div>
             </div>
           )}

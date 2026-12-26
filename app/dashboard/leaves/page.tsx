@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { logAuditAction } from '@/lib/utils/auditLogger';
+import { leaveRangeBounds } from '@/lib/utils/leaveWorkdays';
+import { remainingLeaveDays, type LeaveBalanceType } from '@/lib/utils/leaveBalances';
 
 interface LeaveWithUser extends LeavePermissionRecord {
   user?: UserProfile & { department?: { name?: string } };
@@ -107,6 +109,30 @@ export default function LeaveApprovalsPage() {
 
     try {
       const currentItem = leaves.find((l) => l.id === id);
+      if (
+        newStatus === 'active' &&
+        currentItem?.type === 'leave' &&
+        currentItem.leave_sub_type &&
+        currentItem.leave_sub_type !== 'unpaid' &&
+        currentItem.user
+      ) {
+        const leaveType = currentItem.leave_sub_type as LeaveBalanceType;
+        if (leaveType === 'annual' || leaveType === 'casual' || leaveType === 'sick') {
+          const remaining = remainingLeaveDays({
+            profile: currentItem.user,
+            records: leaves.filter((row) => row.user_id === currentItem.user_id && row.id !== currentItem.id),
+            leaveType,
+          });
+          const requested = Number(currentItem.days_count || 1);
+          if (remaining !== null && requested > remaining) {
+            throw new Error(
+              isRtl
+                ? `لا يمكن الاعتماد: الرصيد المتبقي (${remaining} يوم) أقل من أيام الطلب (${requested}).`
+                : `Cannot approve: remaining balance (${remaining} days) is less than requested days (${requested}).`
+            );
+          }
+        }
+      }
       const existingTrail = Array.isArray(currentItem?.approval_trail) ? currentItem.approval_trail : [];
       const newStep: LeavePermissionApprovalStep = {
         stage: 'admin_review',
@@ -387,7 +413,7 @@ export default function LeaveApprovalsPage() {
                 <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-950 dark:text-slate-100 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-700">
                   <th className="py-3 px-4">{isRtl ? 'الموظف' : 'Employee'}</th>
                   <th className="py-3 px-4">{isRtl ? 'النوع والتصنيف' : 'Type & Sub-type'}</th>
-                  <th className="py-3 px-4">{isRtl ? 'تاريخ الطلب' : 'Date'}</th>
+                  <th className="py-3 px-4">{isRtl ? 'الفترة والأيام' : 'Range & Days'}</th>
                   <th className="py-3 px-4">{isRtl ? 'الفترة / الوقت' : 'Timeframe'}</th>
                   <th className="py-3 px-4">{isRtl ? 'مسار الاعتماد' : 'Approval Trail'}</th>
                   <th className="py-3 px-4 text-end">{isRtl ? 'الإجراء' : 'Actions'}</th>
@@ -452,7 +478,43 @@ export default function LeaveApprovalsPage() {
                       </td>
 
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 font-sans">
-                        {l.date}
+                        {(() => {
+                          const bounds = leaveRangeBounds(l);
+                          const range =
+                            bounds && bounds.start !== bounds.end
+                              ? `${bounds.start} → ${bounds.end}`
+                              : l.date;
+                          return (
+                            <div className="space-y-0.5">
+                              <div>{range}</div>
+                              <div className="text-[10px] font-semibold text-slate-400">
+                                {l.days_count || 1} {isRtl ? 'يوم عمل' : 'workdays'}
+                              </div>
+                              {l.type === 'leave' && l.user && l.leave_sub_type && l.leave_sub_type !== 'unpaid' && (
+                                <div className="text-[10px] font-semibold text-emerald-600">
+                                  {(() => {
+                                    const leaveType = l.leave_sub_type as LeaveBalanceType;
+                                    if (leaveType !== 'annual' && leaveType !== 'casual' && leaveType !== 'sick') {
+                                      return null;
+                                    }
+                                    const remaining = remainingLeaveDays({
+                                      profile: l.user,
+                                      records: leaves.filter((row) => row.user_id === l.user_id),
+                                      leaveType,
+                                    });
+                                    return remaining === null
+                                      ? isRtl
+                                        ? 'الرصيد غير محدد'
+                                        : 'Balance not set'
+                                      : isRtl
+                                        ? `المتبقي: ${remaining}`
+                                        : `Remaining: ${remaining}`;
+                                  })()}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400">
@@ -505,15 +567,27 @@ export default function LeaveApprovalsPage() {
                             </button>
                           </div>
                         ) : (
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                              l.status === 'active'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400'
-                                : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400'
-                            }`}
-                          >
-                            {l.status === 'active' ? (isRtl ? 'معتمد' : 'Approved') : (isRtl ? 'مرفوض' : 'Rejected')}
-                          </span>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                l.status === 'active'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400'
+                              }`}
+                            >
+                              {l.status === 'active' ? (isRtl ? 'معتمد' : 'Approved') : (isRtl ? 'مرفوض' : 'Rejected')}
+                            </span>
+                            {l.status === 'active' && currentUser?.role === 'super_admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateStatus(l.id, 'rejected')}
+                                disabled={actionId === l.id}
+                                className="px-2 py-1 rounded-lg text-[10px] font-bold border border-rose-200 text-rose-700"
+                              >
+                                {isRtl ? 'إلغاء / رفض' : 'Cancel / Reject'}
+                              </button>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>
