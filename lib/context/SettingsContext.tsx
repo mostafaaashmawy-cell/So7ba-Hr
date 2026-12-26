@@ -14,6 +14,7 @@ interface SettingsContextType {
   settings: TenantSettings | null;
   companyName: string | null;
   companyLogo: string | null;
+  planTier: string | null;
   loading: boolean;
   isFeatureEnabled: (key: keyof TenantSettings | string) => boolean;
   refreshSettings: () => Promise<void>;
@@ -23,6 +24,7 @@ const defaultContext: SettingsContextType = {
   settings: null,
   companyName: null,
   companyLogo: null,
+  planTier: null,
   loading: true,
   isFeatureEnabled: () => true,
   refreshSettings: async () => {},
@@ -44,6 +46,7 @@ interface CachedTenantContext {
   signedUrlExpiresAt: number;
   logoUnreadable?: boolean;
   settings: TenantSettings | null;
+  planTier: string | null;
   cachedAt: number;
 }
 
@@ -104,6 +107,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<TenantSettings | null>(null);
   const [companyName, setCompanyName] = useState<string | null>(null);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+  const [planTier, setPlanTier] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const supabase = createClient();
   const activeUserIdRef = useRef<string | null>(null);
@@ -112,6 +116,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     setSettings(null);
     setCompanyName(null);
     setCompanyLogo(null);
+    setPlanTier(null);
     setLoading(false);
   }, []);
 
@@ -125,6 +130,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       if (cached) {
         setSettings(cached.settings);
         setCompanyName(cached.name);
+        setPlanTier(cached.planTier ?? null);
         const cachedLogoValid =
           !cached.logoUnreadable &&
           Boolean(cached.signedUrl) &&
@@ -161,13 +167,16 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             .maybeSingle(),
           supabase
             .from('tenants')
-            .select('id, name, logo_url')
+            .select('id, name, logo_url, plan_tier')
             .eq('id', tenantId)
             .maybeSingle(),
         ]);
 
         const freshSettings = (settingsRes.data as TenantSettings | null) ?? cached?.settings ?? null;
         const freshName = tenantRes.data ? tenantRes.data.name || null : cached?.name ?? null;
+        const freshPlanTier = tenantRes.data
+          ? ((tenantRes.data as { plan_tier?: string | null }).plan_tier ?? null)
+          : cached?.planTier ?? null;
         const rawStoredLogo = tenantRes.data ? tenantRes.data.logo_url || null : cached?.logoPath ?? null;
         const normalizedLogoPath = canonicalEmployeeDocumentRef(rawStoredLogo);
 
@@ -221,6 +230,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         setSettings(freshSettings);
         setCompanyName(freshName);
         setCompanyLogo(resolvedLogoUrl);
+        setPlanTier(freshPlanTier);
 
         writeTenantCache(userId, {
           tenantId,
@@ -230,6 +240,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           signedUrlExpiresAt,
           logoUnreadable,
           settings: freshSettings,
+          planTier: freshPlanTier,
           cachedAt: Date.now(),
         });
       } catch (err) {
@@ -331,6 +342,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         settings,
         companyName,
         companyLogo,
+        planTier,
         loading,
         isFeatureEnabled,
         refreshSettings,

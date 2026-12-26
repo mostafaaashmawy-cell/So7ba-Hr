@@ -10,6 +10,9 @@ import {
   UserProfile,
 } from '@/lib/types/database';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { useTenantSettings } from '@/lib/context/SettingsContext';
+import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
+import { isPlanFeatureAllowed } from '@/lib/planGating';
 import {
   Clock,
   Plus,
@@ -141,6 +144,8 @@ const emptyForm = {
 export default function ShiftsManagementPage() {
   const router = useRouter();
   const { isRtl } = useLanguage();
+  const { planTier } = useTenantSettings();
+  const shiftsAllowed = isPlanFeatureAllowed(planTier, 'shifts_roster');
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -493,6 +498,11 @@ export default function ShiftsManagementPage() {
       <Navbar user={currentUser} activeRoleView={currentUser?.role === 'super_admin' ? 'super_admin' : 'manager'} />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-8 space-y-6 overflow-x-hidden">
+        {!shiftsAllowed && (
+          <PlanUpgradePrompt feature="shifts_roster" planTier={planTier} isRtl={isRtl} />
+        )}
+        {shiftsAllowed && (
+        <>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -1053,6 +1063,8 @@ export default function ShiftsManagementPage() {
               </form>
             </div>
           </div>
+        )}
+        </>
         )}
       </main>
     </div>

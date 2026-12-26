@@ -53,6 +53,11 @@ import { logAuditAction } from '@/lib/utils/auditLogger';
 import DocumentUploader from '@/components/common/DocumentUploader';
 import TenantSeatStatusCard, { TenantSeatStatusInfo } from '@/components/common/TenantSeatStatusCard';
 import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
+import ExpiryAlertsPanel from '@/components/admin/ExpiryAlertsPanel';
+import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
+import { collectTenantExpiries } from '@/lib/utils/expiryAlerts';
+import { isPlanFeatureAllowed } from '@/lib/planGating';
+import { useTenantSettings } from '@/lib/context/SettingsContext';
 
 const MILITARY_STATUS_OPTIONS: { value: MilitaryStatus; labelEn: string; labelAr: string }[] = [
   { value: 'completed', labelEn: 'Completed (أدى الخدمة)', labelAr: 'أدى الخدمة العسكرية' },
@@ -82,6 +87,8 @@ interface EditFormState {
   mobile: string;
   national_id: string;
   id_expiry_date: string;
+  residence_expiry: string;
+  passport_expiry: string;
   birth_date: string;
   age: number;
   address: string;
@@ -141,6 +148,8 @@ const emptyForm: EditFormState = {
   mobile: '',
   national_id: '',
   id_expiry_date: '',
+  residence_expiry: '',
+  passport_expiry: '',
   birth_date: '',
   age: 25,
   address: '',
@@ -190,6 +199,7 @@ const emptyForm: EditFormState = {
 export default function EmployeeDirectoryPage() {
   const router = useRouter();
   const { isRtl } = useLanguage();
+  const { planTier } = useTenantSettings();
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -209,6 +219,8 @@ export default function EmployeeDirectoryPage() {
   const [filterRole, setFilterRole] = useState('all');
   const [filterPayout, setFilterPayout] = useState('all');
   const [filterContract, setFilterContract] = useState('all');
+  const [filterExpiry, setFilterExpiry] = useState('all');
+  const [showExpiryPanel, setShowExpiryPanel] = useState(false);
 
   // Pagination state
   const [pageSize, setPageSize] = useState<number>(10);
@@ -383,6 +395,18 @@ export default function EmployeeDirectoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (loading || users.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const editId = params.get('edit');
+    if (!editId) return;
+    const target = users.find((u) => u.id === editId);
+    if (target) {
+      handleEdit(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, users]);
+
   // Filtered & Paginated records
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -401,10 +425,15 @@ export default function EmployeeDirectoryPage() {
       if (filterRole !== 'all' && u.role !== filterRole) return false;
       if (filterPayout !== 'all' && (u.payout_method || 'cash') !== filterPayout) return false;
       if (filterContract !== 'all' && u.contract_type !== filterContract) return false;
+      if (filterExpiry !== 'all') {
+        const items = collectTenantExpiries([u]).filter((item) => item.status !== 'ok');
+        if (filterExpiry === 'any' && items.length === 0) return false;
+        if (filterExpiry !== 'any' && !items.some((item) => item.status === filterExpiry)) return false;
+      }
 
       return true;
     });
-  }, [users, searchQuery, filterDept, filterRole, filterPayout, filterContract, isManager, currentUser]);
+  }, [users, searchQuery, filterDept, filterRole, filterPayout, filterContract, filterExpiry, isManager, currentUser]);
 
   const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
   const paginatedUsers = useMemo(() => {
@@ -443,6 +472,8 @@ export default function EmployeeDirectoryPage() {
       mobile: u.mobile || '',
       national_id: u.national_id || u.id_number || '',
       id_expiry_date: u.id_expiry_date || '',
+      residence_expiry: u.residence_expiry || '',
+      passport_expiry: u.passport_expiry || '',
       birth_date: u.birth_date || '',
       age: Number(u.age ?? 25),
       address: u.address || '',
@@ -540,6 +571,8 @@ export default function EmployeeDirectoryPage() {
         national_id: formData.national_id.trim() || null,
         id_number: formData.national_id.trim() || null,
         id_expiry_date: formData.id_expiry_date || null,
+        residence_expiry: formData.residence_expiry || null,
+        passport_expiry: formData.passport_expiry || null,
         birth_date: formData.birth_date || null,
         age: Number(formData.age || 25),
         address: formData.address.trim() || null,
@@ -672,6 +705,19 @@ export default function EmployeeDirectoryPage() {
 
       const assignedUserId = provData.user_id;
 
+      if (assignedUserId && isSuperAdmin) {
+        const { error: expiryErr } = await supabase
+          .from('users')
+          .update({
+            residence_expiry: formData.residence_expiry || null,
+            passport_expiry: formData.passport_expiry || null,
+          })
+          .eq('id', assignedUserId);
+        if (expiryErr) {
+          console.warn('Could not persist residence/passport expiry dates:', expiryErr);
+        }
+      }
+
       if (isPromotingToSuperAdmin) {
         logAuditAction(supabase, {
           tenant_id: currentUser.tenant_id,
@@ -777,7 +823,7 @@ export default function EmployeeDirectoryPage() {
   }
 
   return (
-    <div className="min-h-screen bg-(--bg) text-slate-900 dark:text-slate-100 flex flex-col font-sans pb-16 md:pb-8">
+    <div className="min-h-screen bg-(--bg) text-slate-900 dark:text-slate-100 flex flex-col font-sans pb-16 md:pb-8 overflow-x-hidden">
       <Navbar user={currentUser} activeRoleView={isSuperAdmin ? 'super_admin' : 'manager'} />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-8 space-y-6">
@@ -830,6 +876,31 @@ export default function EmployeeDirectoryPage() {
               }
             }}
           />
+        )}
+
+        {isSuperAdmin && (
+          isPlanFeatureAllowed(planTier, 'expiry_alerts') ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowExpiryPanel((prev) => !prev)}
+                className="text-[11px] font-bold text-slate-500 hover:text-emerald-700"
+              >
+                {showExpiryPanel
+                  ? isRtl
+                    ? 'إخفاء تنبيهات الانتهاء'
+                    : 'Hide expiry alerts'
+                  : isRtl
+                  ? 'عرض تنبيهات الانتهاء'
+                  : 'Show expiry alerts'}
+              </button>
+              {showExpiryPanel && (
+                <ExpiryAlertsPanel items={collectTenantExpiries(users)} isRtl={isRtl} />
+              )}
+            </div>
+          ) : (
+            <PlanUpgradePrompt feature="expiry_alerts" planTier={planTier} isRtl={isRtl} />
+          )
         )}
 
         {msg && !isModalOpen && (
@@ -948,7 +1019,7 @@ export default function EmployeeDirectoryPage() {
 
         {/* Filter & Search Bar */}
         <div className="cleariq-card p-4 cleariq-card-hover space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             {/* Search Input */}
             <div className="lg:col-span-2 relative">
               <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
@@ -1022,6 +1093,23 @@ export default function EmployeeDirectoryPage() {
                     {c}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div>
+              <select
+                value={filterExpiry}
+                onChange={(e) => {
+                  setFilterExpiry(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer"
+              >
+                <option value="all">{isRtl ? 'كل حالات الانتهاء' : 'All expiry statuses'}</option>
+                <option value="any">{isRtl ? 'أي تنبيه انتهاء' : 'Any upcoming/expired'}</option>
+                <option value="expired">{isRtl ? 'منتهٍ' : 'Expired'}</option>
+                <option value="critical_14d">{isRtl ? 'خلال 14 يوماً' : 'Within 14 days'}</option>
+                <option value="warning_30d">{isRtl ? 'خلال 30 يوماً' : 'Within 30 days'}</option>
               </select>
             </div>
           </div>
@@ -1543,11 +1631,12 @@ export default function EmployeeDirectoryPage() {
 
                       <div>
                         <label className="block text-xs font-bold text-slate-900 dark:text-slate-200 mb-1">
-                          {isRtl ? 'تاريخ انتهاء البطاقة:' : 'ID Expiry Date:'}
+                          {isRtl ? 'تاريخ انتهاء الرقم القومي:' : 'National ID Expiry:'}
                         </label>
                         <input
                           type="date"
                           value={formData.id_expiry_date}
+                          disabled={!isSuperAdmin}
                           onChange={(e) => setFormData({ ...formData, id_expiry_date: e.target.value })}
                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
                         />
@@ -1561,6 +1650,33 @@ export default function EmployeeDirectoryPage() {
                           type="text"
                           value={formData.mobile}
                           onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-900 dark:text-slate-200 mb-1">
+                          {isRtl ? 'تاريخ انتهاء الإقامة:' : 'Residence Expiry:'}
+                        </label>
+                        <input
+                          type="date"
+                          value={formData.residence_expiry}
+                          disabled={!isSuperAdmin}
+                          onChange={(e) => setFormData({ ...formData, residence_expiry: e.target.value })}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-900 dark:text-slate-200 mb-1">
+                          {isRtl ? 'تاريخ انتهاء جواز السفر:' : 'Passport Expiry:'}
+                        </label>
+                        <input
+                          type="date"
+                          value={formData.passport_expiry}
+                          disabled={!isSuperAdmin}
+                          onChange={(e) => setFormData({ ...formData, passport_expiry: e.target.value })}
                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
                         />
                       </div>
@@ -1744,8 +1860,24 @@ export default function EmployeeDirectoryPage() {
                         <input
                           type="date"
                           value={formData.contract_end_date}
+                          disabled={!isSuperAdmin}
                           onChange={(e) =>
                             setFormData({ ...formData, contract_end_date: e.target.value })
+                          }
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-900 dark:text-slate-200 mb-1">
+                          {isRtl ? 'نهاية فترة التجربة:' : 'Probation End Date:'}
+                        </label>
+                        <input
+                          type="date"
+                          value={formData.probation_end_date}
+                          disabled={!isSuperAdmin}
+                          onChange={(e) =>
+                            setFormData({ ...formData, probation_end_date: e.target.value })
                           }
                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none"
                         />

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-plans.mjs && node scripts/test-safe-fetch.mjs && node scripts/test-payroll-leaves.mjs && node scripts/test-shifts-and-advances.mjs && node scripts/test-phase1-hr.mjs && node scripts/test-phase2-hr.mjs",
     "generate:manual": "node scripts/generate-manual.js"
   },
   "dependencies": {

@@ -37,6 +37,8 @@ import { evaluateAdvanceOverrideWarnings } from '@/lib/utils/advanceApprovalChec
 import { compileEmployeePayrollFromDb } from '@/lib/utils/payrollCompile';
 import { formatAdvanceReviewError } from '@/lib/utils/rpcError';
 import BulkPayrollRun from '@/components/admin/BulkPayrollRun';
+import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
+import { isPlanFeatureAllowed } from '@/lib/planGating';
 
 interface FinancialAdjustment {
   id: string;
@@ -111,7 +113,7 @@ export default function PayrollPage() {
   const router = useRouter();
   const { t, isRtl } = useLanguage();
   const supabase = createClient();
-  const { settings: globalSettings, isFeatureEnabled } = useTenantSettings();
+  const { settings: globalSettings, isFeatureEnabled, planTier } = useTenantSettings();
 
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -148,7 +150,9 @@ export default function PayrollPage() {
   const [customPartialCommission, setCustomPartialCommission] = useState<number | ''>('');
   const [payrollView, setPayrollView] = useState<'single' | 'bulk'>('single');
 
-  const enableAdvances = isFeatureEnabled('enable_advances');
+  const enableAdvances =
+    isFeatureEnabled('enable_advances') && isPlanFeatureAllowed(planTier, 'advances');
+  const bulkPayrollAllowed = isPlanFeatureAllowed(planTier, 'bulk_payroll');
   const enableCommissions = isFeatureEnabled('enable_commissions');
   const enableInsurances = isFeatureEnabled('enable_insurances');
   const enableOvertime = isFeatureEnabled('enable_overtime');
@@ -1142,6 +1146,10 @@ export default function PayrollPage() {
 
         {!showPayslip && (
           <div className="space-y-6 print:hidden">
+            {!isPlanFeatureAllowed(planTier, 'advances') && isFeatureEnabled('enable_advances') && (
+              <PlanUpgradePrompt feature="advances" planTier={planTier} isRtl={isRtl} />
+            )}
+
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -1168,15 +1176,19 @@ export default function PayrollPage() {
             </div>
 
             {payrollView === 'bulk' && currentUser?.tenant_id && (
-              <BulkPayrollRun
-                tenantId={currentUser.tenant_id}
-                actorId={currentUser.id}
-                employees={employees}
-                selectedMonth={selectedMonth}
-                onMonthChange={setSelectedMonth}
-                settings={globalSettings}
-                isRtl={isRtl}
-              />
+              bulkPayrollAllowed ? (
+                <BulkPayrollRun
+                  tenantId={currentUser.tenant_id}
+                  actorId={currentUser.id}
+                  employees={employees}
+                  selectedMonth={selectedMonth}
+                  onMonthChange={setSelectedMonth}
+                  settings={globalSettings}
+                  isRtl={isRtl}
+                />
+              ) : (
+                <PlanUpgradePrompt feature="bulk_payroll" planTier={planTier} isRtl={isRtl} />
+              )
             )}
 
             {payrollView === 'single' && (

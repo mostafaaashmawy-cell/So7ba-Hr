@@ -42,6 +42,7 @@ scripts/test*
 !scripts/test-plans.mjs
 !scripts/test-shifts-and-advances.mjs
 !scripts/test-phase1-hr.mjs
+!scripts/test-phase2-hr.mjs
 scripts/debug*
 scripts/inspect*
 scripts/capture*
