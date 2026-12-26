@@ -125,6 +125,7 @@ export interface TenantSettings {
   payroll_cycle_type?: 'calendar_month' | 'custom_cutoff';
   logo_url?: string | null;
   allow_multiple_checkins_per_day?: boolean;
+  onboarding_dismissed?: boolean;
 }
 
 export interface HolidayRecord {
@@ -178,6 +179,8 @@ export interface UserProfile {
   national_id?: string | null;
   id_number?: string | null;
   id_expiry_date?: string | null;
+  residence_expiry?: string | null;
+  passport_expiry?: string | null;
   id_photo_url?: string | null;
   national_id_front_url?: string | null;
   national_id_back_url?: string | null;

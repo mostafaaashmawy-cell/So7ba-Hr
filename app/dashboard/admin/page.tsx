@@ -22,6 +22,11 @@ import HRIntelligenceDashboard from '@/components/analytics/HRIntelligenceDashbo
 import EmployeePerformanceTable from '@/components/dashboard/EmployeePerformanceTable';
 import HomeTaskAnalytics from '@/components/dashboard/HomeTaskAnalytics';
 import { getRequestLanguage } from '@/lib/i18n/requestLanguage';
+import GuidedOnboardingChecklist from '@/components/admin/GuidedOnboardingChecklist';
+import ExpiryAlertsPanel from '@/components/admin/ExpiryAlertsPanel';
+import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
+import { collectTenantExpiries } from '@/lib/utils/expiryAlerts';
+import { isPlanFeatureAllowed } from '@/lib/planGating';
 import {
   Wand2,
   DollarSign,
@@ -121,7 +126,7 @@ export default async function SuperAdminDashboardPage() {
   // Fetch Tenant Company Info
   const { data: tenantData } = await supabase
     .from('tenants')
-    .select('name')
+    .select('name, plan_tier')
     .eq('id', admin.tenant_id)
     .maybeSingle();
 
@@ -198,14 +203,72 @@ export default async function SuperAdminDashboardPage() {
 
   const settings = tenantSettings as TenantSettings | null;
   const tenantAdvanceBudget = Number(settings?.max_monthly_tenant_advance_budget || 0);
+  const planTier = tenantData?.plan_tier ?? null;
+  const expiryAlertsAllowed = isPlanFeatureAllowed(planTier, 'expiry_alerts');
+
+  try {
+    if (expiryAlertsAllowed) {
+      await supabase.rpc('generate_expiry_alerts', { p_tenant_id: admin.tenant_id });
+    }
+  } catch (err) {
+    console.warn('Expiry alert generation skipped:', err);
+  }
+
+  const expiryItems = collectTenantExpiries((allUsers as UserProfile[]) || []);
+
+  const { count: holidayCount } = await supabase
+    .from('holidays')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', admin.tenant_id);
+
+  const { count: payrollCount } = await supabase
+    .from('payroll_records')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', admin.tenant_id);
+
+  const configuredLeaveBalanceCount = (allUsers || []).filter(
+    (u) =>
+      u.annual_leave_allowance != null ||
+      u.casual_leave_allowance != null ||
+      u.sick_leave_allowance != null
+  ).length;
 
   return (
-    <div className="min-h-screen bg-(--bg) text-slate-900 dark:text-slate-100 flex flex-col font-sans pb-16 md:pb-8">
+    <div className="min-h-screen bg-(--bg) text-slate-900 dark:text-slate-100 flex flex-col font-sans pb-16 md:pb-8 overflow-x-hidden">
       <Navbar user={admin} activeRoleView="super_admin" />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-8 space-y-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-8 space-y-8 overflow-x-hidden">
         {/* Welcome Header */}
         <AdminWelcomeHeader adminName={admin.full_name} companyName={companyName} />
+
+        <GuidedOnboardingChecklist
+          tenantId={admin.tenant_id as string}
+          dismissed={Boolean(settings?.onboarding_dismissed)}
+          isRtl={isRtl}
+          companyName={companyName}
+          workStartTime={settings?.work_start_time}
+          workEndTime={settings?.work_end_time}
+          workDays={settings?.work_days}
+          geofencingLat={settings?.geofencing_lat}
+          geofencingLng={settings?.geofencing_lng}
+          branchesCount={settings?.branches?.length || 0}
+          departmentCount={allDepts?.length || 0}
+          employeeCount={allUsers?.length || 0}
+          adminUserId={admin.id}
+          employeeIds={(allUsers || []).map((u) => u.id)}
+          enableShifts={Boolean(settings?.enable_shifts)}
+          shiftCount={allShifts?.length || 0}
+          configuredLeaveBalanceCount={configuredLeaveBalanceCount}
+          holidayCount={holidayCount || 0}
+          attendanceCount={allAttendance?.length || 0}
+          payrollCount={payrollCount || 0}
+        />
+
+        {expiryAlertsAllowed ? (
+          <ExpiryAlertsPanel items={expiryItems} isRtl={isRtl} compact />
+        ) : (
+          <PlanUpgradePrompt feature="expiry_alerts" planTier={planTier} isRtl={isRtl} />
+        )}
 
         {/* Executive Risk & Governance Bar */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

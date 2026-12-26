@@ -5,6 +5,14 @@ export async function generateDynamicNotifications(supabase: SupabaseClient, use
     const today = new Date();
     const todayStr = today.toISOString().split('T')[0];
 
+    if (role === 'super_admin' || role === 'manager') {
+      try {
+        await supabase.rpc('generate_expiry_alerts', { p_tenant_id: tenantId });
+      } catch (expiryErr) {
+        console.warn('Expiry alert generation skipped:', expiryErr);
+      }
+    }
+
     // 1. Check Contract & ID Expirations (30 days prior)
     // Query user profile
     const { data: profile } = await supabase
