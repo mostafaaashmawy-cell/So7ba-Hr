@@ -66,10 +66,20 @@ COMMENT ON COLUMN public.tenant_settings.onboarding_dismissed IS
 ALTER TABLE public.notifications
   ADD COLUMN IF NOT EXISTS message TEXT;
 
-UPDATE public.notifications
-SET message = body
-WHERE message IS NULL
-  AND body IS NOT NULL;
+-- Production `public.notifications` has `message` and no `body` column.
+-- Only backfill from `body` when that legacy column actually exists.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'notifications'
+      AND column_name = 'body'
+  ) THEN
+    EXECUTE 'UPDATE public.notifications SET message = body WHERE message IS NULL AND body IS NOT NULL';
+  END IF;
+END $$;
 
 -- ------------------------------------------------------------------------------
 -- 4. Idempotent expiry alert log
@@ -287,26 +297,56 @@ BEGIN
       FROM public.users u
       WHERE u.tenant_id = v_tenant
         AND u.contract_end_date IS NOT NULL
+        AND (
+          v_uid IS NULL
+          OR v_role = 'super_admin'
+          OR u.manager_id = v_uid
+          OR u.id = v_uid
+        )
       UNION ALL
       SELECT u.id, u.full_name, u.manager_id, 'probation', u.probation_end_date
       FROM public.users u
       WHERE u.tenant_id = v_tenant
         AND u.probation_end_date IS NOT NULL
+        AND (
+          v_uid IS NULL
+          OR v_role = 'super_admin'
+          OR u.manager_id = v_uid
+          OR u.id = v_uid
+        )
       UNION ALL
       SELECT u.id, u.full_name, u.manager_id, 'national_id', u.id_expiry_date
       FROM public.users u
       WHERE u.tenant_id = v_tenant
         AND u.id_expiry_date IS NOT NULL
+        AND (
+          v_uid IS NULL
+          OR v_role = 'super_admin'
+          OR u.manager_id = v_uid
+          OR u.id = v_uid
+        )
       UNION ALL
       SELECT u.id, u.full_name, u.manager_id, 'residence', u.residence_expiry
       FROM public.users u
       WHERE u.tenant_id = v_tenant
         AND u.residence_expiry IS NOT NULL
+        AND (
+          v_uid IS NULL
+          OR v_role = 'super_admin'
+          OR u.manager_id = v_uid
+          OR u.id = v_uid
+        )
       UNION ALL
       SELECT u.id, u.full_name, u.manager_id, 'passport', u.passport_expiry
       FROM public.users u
       WHERE u.tenant_id = v_tenant
         AND u.passport_expiry IS NOT NULL
+        AND (
+          v_uid IS NULL
+          OR v_role = 'super_admin'
+          OR u.manager_id = v_uid
+          OR u.id = v_uid
+        )
     ) expiries
   LOOP
     v_items := v_items || jsonb_build_array(
