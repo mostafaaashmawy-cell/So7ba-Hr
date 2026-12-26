@@ -56,7 +56,7 @@ export default function HomeTaskAnalytics() {
 
         const { data: profile } = await supabase
           .from('users')
-          .select('tenant_id')
+          .select('tenant_id, role')
           .eq('id', user.id)
           .single();
 
@@ -67,13 +67,32 @@ export default function HomeTaskAnalytics() {
         }
 
         const tenantId = profile.tenant_id;
+        let scopedUserIds: string[] | null = null;
+
+        if (profile.role === 'manager') {
+          const { data: reports } = await supabase
+            .from('users')
+            .select('id')
+            .eq('tenant_id', tenantId)
+            .eq('manager_id', user.id);
+          scopedUserIds = (reports || []).map((row) => row.id);
+          if (scopedUserIds.length === 0) {
+            setProgressList([]);
+            setLoading(false);
+            return;
+          }
+        }
 
         // Fetch targets in this tenant with explicit foreign key to avoid PostgREST ambiguity
-        const { data: targets } = await supabase
+        let targetsQuery = supabase
           .from('employee_targets')
           .select('*, user:users!user_id(id, full_name, department_id, department:departments(name))')
           .eq('tenant_id', profile.tenant_id)
           .order('created_at', { ascending: false });
+        if (scopedUserIds) {
+          targetsQuery = targetsQuery.in('user_id', scopedUserIds);
+        }
+        const { data: targets } = await targetsQuery;
 
         if (!targets || targets.length === 0) {
           setProgressList([]);
@@ -81,11 +100,15 @@ export default function HomeTaskAnalytics() {
           return;
         }
 
-        // Fetch KPI entries for the tenant
-        const { data: kpis } = await supabase
+        // Fetch KPI entries for the tenant (managers: direct reports only)
+        let kpisQuery = supabase
           .from('kpi_entries')
           .select('*')
           .eq('tenant_id', tenantId);
+        if (scopedUserIds) {
+          kpisQuery = kpisQuery.in('user_id', scopedUserIds);
+        }
+        const { data: kpis } = await kpisQuery;
 
         const typedKpis = (kpis as unknown as KpiEntryItem[]) || [];
 

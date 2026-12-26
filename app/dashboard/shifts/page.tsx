@@ -43,6 +43,11 @@ import {
   swapRequiresSuperAdminApproval,
 } from '@/lib/utils/shiftPermissions';
 import { extractRpcErrorMessage, localizeBilingualRpcError } from '@/lib/utils/rpcError';
+import {
+  directoryById,
+  listTenantDirectory,
+  type TenantDirectoryEntry,
+} from '@/lib/supabase/tenantDirectory';
 
 interface ShiftWithHeadcount extends ShiftRecord {
   employeeCount: number;
@@ -70,6 +75,53 @@ function addDaysIso(dateIso: string, days: number): string {
   const dt = new Date(Date.UTC(y, m - 1, d, 12));
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
+}
+
+function profileFromDirectory(
+  entry: TenantDirectoryEntry | undefined,
+  fallbackId: string
+): UserProfile | undefined {
+  if (!entry) return undefined;
+  return {
+    id: entry.id || fallbackId,
+    full_name: entry.full_name,
+    full_name_ar: entry.full_name_ar,
+    full_name_en: entry.full_name_en,
+    job_title: entry.job_title,
+    role: (entry.role as UserProfile['role']) || 'employee',
+    department_id: entry.department_id,
+    manager_id: entry.manager_id,
+    shift_id: entry.shift_id,
+    basic_salary: 0,
+    kpi_unit: 'tasks',
+  };
+}
+
+function mergeDirectoryProfile(
+  embedded: UserProfile | undefined,
+  userId: string,
+  directory: Map<string, TenantDirectoryEntry>
+): UserProfile | undefined {
+  const fallback = profileFromDirectory(directory.get(userId), userId);
+  if (!embedded?.id) return fallback;
+  if (!fallback) return embedded;
+  return {
+    ...fallback,
+    ...embedded,
+    full_name: embedded.full_name || fallback.full_name,
+    manager_id: embedded.manager_id ?? fallback.manager_id,
+  };
+}
+
+function hydrateSwapUsers(
+  swap: ShiftSwapRequestRecord,
+  directory: Map<string, TenantDirectoryEntry>
+): ShiftSwapRequestRecord {
+  return {
+    ...swap,
+    requester: mergeDirectoryProfile(swap.requester, swap.requester_id, directory),
+    target_user: mergeDirectoryProfile(swap.target_user, swap.target_user_id, directory),
+  };
 }
 
 const emptyForm = {
@@ -177,7 +229,22 @@ export default function ShiftsManagementPage() {
       .order('full_name');
 
     const { data: usersData } = await usersQuery;
-    const userList = (usersData || []) as UserProfile[];
+    let directoryEntries: TenantDirectoryEntry[] = [];
+    try {
+      directoryEntries = await listTenantDirectory(supabase);
+    } catch (directoryErr) {
+      console.warn('Could not load tenant directory for shift names:', directoryErr);
+    }
+    const directory = directoryById(directoryEntries);
+    const userList = ((usersData || []) as UserProfile[]).map((row) => {
+      const fallback = directory.get(row.id);
+      if (!fallback) return row;
+      return {
+        ...row,
+        full_name: row.full_name || fallback.full_name,
+        manager_id: row.manager_id ?? fallback.manager_id,
+      };
+    });
     setEmployees(userList);
 
     if (shiftsData) {
@@ -207,7 +274,9 @@ export default function ShiftsManagementPage() {
       .order('created_at', { ascending: false });
 
     if (swapData) {
-      setSwapRequests(swapData as ShiftSwapRequestRecord[]);
+      setSwapRequests(
+        (swapData as ShiftSwapRequestRecord[]).map((swap) => hydrateSwapUsers(swap, directory))
+      );
     }
 
     setLoading(false);

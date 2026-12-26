@@ -73,6 +73,7 @@ interface PayslipSummary {
   healthInsurance: number;
   totalDeductions: number;
   netPay: number;
+  releaseStatus: 'draft' | 'unpaid' | 'paid';
 }
 
 export default function PayslipsPage() {
@@ -89,6 +90,7 @@ export default function PayslipsPage() {
   );
   const [payslip, setPayslip] = useState<PayslipSummary | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
+  const [payslipPending, setPayslipPending] = useState(false);
 
   // Load User & Tenant Employees
   useEffect(() => {
@@ -152,6 +154,7 @@ export default function PayslipsPage() {
 
     async function compile() {
       setLoading(true);
+      setPayslipPending(false);
       try {
         const emp =
           employees.find((e) => e.id === selectedEmpId) ||
@@ -165,6 +168,7 @@ export default function PayslipsPage() {
 
         // Cycle calculation based on payroll cycle start day
         setCompileError(null);
+        setPayslipPending(false);
         const tenantId = currentUser!.tenant_id;
         if (!tenantId) {
           throw new Error(
@@ -214,6 +218,22 @@ export default function PayslipsPage() {
           .maybeSingle();
         assertNoPayrollQueryError(savedErr, 'saved payroll voucher', 'قسيمة الراتب المحفوظة', isRtl);
 
+        const releaseStatus: PayslipSummary['releaseStatus'] = !savedRecord
+          ? 'draft'
+          : savedRecord.payment_status === 'paid'
+            ? 'paid'
+            : 'unpaid';
+        const isPaid = releaseStatus === 'paid';
+        const canPreviewUnreleased = currentUser?.role === 'super_admin';
+
+        if (!isPaid && !canPreviewUnreleased) {
+          setPayslip(null);
+          setPayslipPending(true);
+          setLoading(false);
+          return;
+        }
+        setPayslipPending(false);
+
         if (savedRecord?.details && typeof savedRecord.details === 'object') {
           const d = savedRecord.details as Partial<PayslipSummary> & {
             commissionPaid?: number;
@@ -257,6 +277,7 @@ export default function PayslipsPage() {
             healthInsurance: d.healthInsurance ?? 0,
             totalDeductions: d.totalDeductions ?? Number(savedRecord.total_deductions),
             netPay: d.netPay ?? Number(savedRecord.net_salary),
+            releaseStatus,
           });
           setLoading(false);
           return;
@@ -488,10 +509,12 @@ export default function PayslipsPage() {
           healthInsurance,
           totalDeductions,
           netPay,
+          releaseStatus,
         });
       } catch (err) {
         console.error('Payslip compile error:', err);
         setPayslip(null);
+        setPayslipPending(false);
         setCompileError(
           err instanceof Error
             ? err.message
@@ -588,14 +611,16 @@ export default function PayslipsPage() {
               </div>
 
               {/* Print / Download Button */}
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="gradient-btn px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{isRtl ? 'طباعة / حفظ PDF' : 'Print / Save PDF'}</span>
-              </button>
+              {payslip && !payslipPending && (
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="gradient-btn px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{isRtl ? 'طباعة / حفظ PDF' : 'Print / Save PDF'}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -613,11 +638,33 @@ export default function PayslipsPage() {
             <div className="cleariq-card p-12 text-center text-slate-400 font-bold animate-pulse">
               {isRtl ? 'جاري تجميع وتدقيق قسيمة الراتب...' : 'Compiling official payslip data...'}
             </div>
+          ) : payslipPending ? (
+            <div className="cleariq-card p-12 text-center space-y-3">
+              <Clock className="w-8 h-8 mx-auto text-amber-500" />
+              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                {isRtl
+                  ? 'كشف الراتب لهذا الشهر قيد الإعداد ولم يتم اعتماده وصرفه بعد'
+                  : 'Payslip for this month is still being prepared and has not been finalized and paid yet'}
+              </p>
+            </div>
           ) : payslip ? (
             <div
               id="printable-payslip"
-              className="cleariq-card p-6 sm:p-10 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-lg space-y-8 bg-white dark:bg-slate-900 print:shadow-none print:border-none print:p-0 print:m-0"
+              className="cleariq-card p-6 sm:p-10 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-lg space-y-8 bg-white dark:bg-slate-900 print:shadow-none print:border-none print:p-0 print:m-0 relative overflow-hidden"
             >
+              {payslip.releaseStatus !== 'paid' && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
+                  <span className="rotate-[-18deg] text-4xl sm:text-6xl font-black tracking-widest text-amber-500/20 dark:text-amber-400/20 uppercase">
+                    {payslip.releaseStatus === 'draft'
+                      ? isRtl
+                        ? 'مسودة — غير معتمد'
+                        : 'DRAFT — NOT APPROVED'
+                      : isRtl
+                        ? 'محفوظ — غير مدفوع'
+                        : 'SAVED — UNPAID'}
+                  </span>
+                </div>
+              )}
               {/* 1. Header Banner */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-200 dark:border-slate-800 gap-4">
                 <div className="flex items-center gap-3">
@@ -633,8 +680,24 @@ export default function PayslipsPage() {
                 </div>
 
                 <div className="text-start sm:text-end space-y-0.5">
-                  <span className="inline-block px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800">
-                    {isRtl ? 'تم الاعتماد المالي' : 'FINANCIALLY APPROVED'}
+                  <span
+                    className={`inline-block px-3 py-1 rounded-full text-xs font-extrabold border ${
+                      payslip.releaseStatus === 'paid'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800'
+                        : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                    }`}
+                  >
+                    {payslip.releaseStatus === 'paid'
+                      ? isRtl
+                        ? 'تم الاعتماد المالي'
+                        : 'FINANCIALLY APPROVED'
+                      : payslip.releaseStatus === 'draft'
+                        ? isRtl
+                          ? 'مسودة — غير معتمد'
+                          : 'Draft — not approved'
+                        : isRtl
+                          ? 'محفوظ — غير مدفوع'
+                          : 'Saved — unpaid'}
                   </span>
                   <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                     {isRtl ? 'تاريخ الإصدار: ' : 'Issue Date: '}
@@ -912,12 +975,22 @@ export default function PayslipsPage() {
               <div className="p-6 rounded-3xl bg-emerald-500/10 dark:bg-emerald-500/15 border-2 border-emerald-500/30 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="space-y-1 text-center sm:text-start">
                   <span className="text-xs uppercase font-extrabold tracking-widest text-emerald-800 dark:text-emerald-300">
-                    {isRtl ? 'صافي الراتب المستحق للصرف' : 'TOTAL NET SALARY PAYABLE'}
+                    {payslip.releaseStatus === 'paid'
+                      ? isRtl
+                        ? 'صافي الراتب المستحق للصرف'
+                        : 'TOTAL NET SALARY PAYABLE'
+                      : isRtl
+                        ? 'صافي الراتب المحسوب (معاينة)'
+                        : 'CALCULATED NET SALARY (PREVIEW)'}
                   </span>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {isRtl
-                      ? 'تم تحويل الصافي إلى قناة الصرف المحددة بعد مطابقة ساعات العمل وسجلات المبيعات'
-                      : 'Calculated and audited against verified biometric logs, sales logs, and policies.'}
+                    {payslip.releaseStatus === 'paid'
+                      ? isRtl
+                        ? 'تم تحويل الصافي إلى قناة الصرف المحددة بعد مطابقة ساعات العمل وسجلات المبيعات'
+                        : 'Calculated and audited against verified biometric logs, sales logs, and policies.'
+                      : isRtl
+                        ? 'هذه معاينة داخلية ولم يتم اعتماد الصرف بعد.'
+                        : 'Internal preview only. This voucher has not been finalized and paid yet.'}
                   </p>
                 </div>
 
@@ -944,9 +1017,26 @@ export default function PayslipsPage() {
                     {isRtl ? 'اعتماد الإدارة المالية' : 'Financial Approval'}
                   </span>
                   <div className="border-b border-dashed border-slate-300 dark:border-slate-700 w-32 mx-auto" />
-                  <span className="text-[10px] text-emerald-600 font-bold block">
-                    ✓ Verified & Closed
-                  </span>
+                  {payslip.releaseStatus === 'paid' ? (
+                    <>
+                      <span className="text-[10px] text-emerald-600 font-bold block">
+                        ✓ Verified & Closed
+                      </span>
+                      <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold block">
+                        {isRtl ? 'تم الاعتماد والصرف' : 'Approved and paid'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold block">
+                      {payslip.releaseStatus === 'draft'
+                        ? isRtl
+                          ? 'مسودة — غير معتمد'
+                          : 'Draft — not approved'
+                        : isRtl
+                          ? 'محفوظ — غير مدفوع'
+                          : 'Saved — unpaid'}
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-8">
@@ -954,7 +1044,6 @@ export default function PayslipsPage() {
                     {isRtl ? 'توقيع واستلام الموظف' : 'Employee Acknowledgment'}
                   </span>
                   <div className="border-b border-dashed border-slate-300 dark:border-slate-700 w-32 mx-auto" />
-                  <span className="text-[10px] text-slate-400 block">Digital Acknowledged</span>
                 </div>
               </div>
             </div>

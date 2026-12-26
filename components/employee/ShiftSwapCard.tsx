@@ -9,7 +9,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import { getCairoDateString } from '@/lib/utils/dateUtils';
 import { assignmentKey, indexAssignments, resolveEffectiveShift } from '@/lib/utils/effectiveShift';
 import { isPeerReviewableSwapStatus, swapStatusLabel } from '@/lib/utils/shiftSwapWorkflow';
-import { extractRpcErrorMessage } from '@/lib/utils/rpcError';
+import { extractRpcErrorMessage, localizeBilingualRpcError } from '@/lib/utils/rpcError';
 import TimeRangeText from '@/components/common/TimeRangeText';
 import type { ShiftAssignmentRecord } from '@/lib/types/database';
 
@@ -118,12 +118,52 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
       })
     : null;
 
+  const todayCairo = getCairoDateString();
+
+  const friendlySwapError = (raw: string) => {
+    const localized = localizeBilingualRpcError(raw, isRtl);
+    const lower = raw.toLowerCase();
+    if (lower.includes('past date') || raw.includes('تاريخ سابق')) {
+      return isRtl
+        ? 'لا يمكن طلب تبديل وردية لتاريخ سابق.'
+        : 'Cannot request a shift swap for a past date.';
+    }
+    if (lower.includes('no assigned shift') || raw.includes('وردية معيّنة')) {
+      return isRtl
+        ? 'ليس لديك وردية معيّنة في هذا التاريخ، لذلك لا يمكن طلب التبديل.'
+        : 'You have no assigned shift on this date, so a swap cannot be requested.';
+    }
+    return localized;
+  };
+
   const handleSubmitSwap = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetUserId) return;
 
     setSubmitting(true);
     setMsg(null);
+
+    if (requestedDate < todayCairo) {
+      setMsg({
+        text: isRtl
+          ? 'لا يمكن طلب تبديل وردية لتاريخ سابق.'
+          : 'Cannot request a shift swap for a past date.',
+        error: true,
+      });
+      setSubmitting(false);
+      return;
+    }
+
+    if (!mySchedule.shiftId) {
+      setMsg({
+        text: isRtl
+          ? 'ليس لديك وردية معيّنة في هذا التاريخ، لذلك لا يمكن طلب التبديل.'
+          : 'You have no assigned shift on this date, so a swap cannot be requested.',
+        error: true,
+      });
+      setSubmitting(false);
+      return;
+    }
 
     try {
       const { data, error } = await supabase.rpc('request_shift_swap', {
@@ -146,7 +186,12 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
       });
       await loadData();
     } catch (err: unknown) {
-      setMsg({ text: extractRpcErrorMessage(err, isRtl ? 'تعذر إرسال الطلب' : 'Swap request failed'), error: true });
+      setMsg({
+        text: friendlySwapError(
+          extractRpcErrorMessage(err, isRtl ? 'تعذر إرسال الطلب' : 'Swap request failed')
+        ),
+        error: true,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -235,6 +280,7 @@ export default function ShiftSwapCard({ userId, tenantId }: ShiftSwapCardProps) 
           <input
             type="date"
             required
+            min={todayCairo}
             value={requestedDate}
             onChange={(e) => setRequestedDate(e.target.value)}
             className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold font-sans dark:bg-slate-900 dark:text-slate-100 dark:border-slate-700"

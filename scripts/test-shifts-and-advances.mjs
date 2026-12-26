@@ -266,6 +266,140 @@ await runCase('payroll overtime aggregates split-shift sessions against net dura
   assert.equal(pay, 75);
 });
 
+await runCase('fixed-shift same-day check-ins deduct lateness once from the earliest punch', () => {
+  const emp = {
+    id: 'u1',
+    full_name: 'Emp',
+    role: 'employee',
+    basic_salary: 10000,
+    kpi_unit: 'tasks',
+    manager_id: null,
+    shift_id: morning.id,
+    shift: morning,
+    is_flexible: false,
+  };
+  const settings = {
+    grace_period_mins: 15,
+    lateness_mode: 'tiered',
+    lateness_policy: { thresholds: [{ mins: 15, deduction: 1 }] },
+  };
+  const dailyRate = 10000 / 30;
+  const hourlyRate = dailyRate / 8;
+  const singleLate = computePayrollLateness({
+    emp,
+    checkins: [
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T10:00:00+02:00',
+        check_out_time: '2026-12-13T13:00:00+02:00',
+      },
+    ],
+    dailyRate,
+    hourlyRate,
+    requiredHours: 8,
+    settings,
+    assignments: indexAssignments([]),
+    shiftsById,
+  });
+  const doublePunch = computePayrollLateness({
+    emp,
+    checkins: [
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T10:00:00+02:00',
+        check_out_time: '2026-12-13T13:00:00+02:00',
+      },
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T14:00:00+02:00',
+        check_out_time: '2026-12-13T18:00:00+02:00',
+      },
+    ],
+    dailyRate,
+    hourlyRate,
+    requiredHours: 8,
+    settings,
+    assignments: indexAssignments([]),
+    shiftsById,
+  });
+  assert.equal(singleLate.lateDetailsList.length, 1);
+  assert.equal(doublePunch.lateDetailsList.length, 1);
+  assert.equal(doublePunch.lateDetailsList[0].date, '2026-12-13');
+  assert.equal(doublePunch.latenessDeductions, singleLate.latenessDeductions);
+  assert.ok(doublePunch.latenessDeductions > 0);
+  assert.ok(
+    doublePunch.latenessDeductions < Math.round(dailyRate * 2),
+    'same-day punches must not double the daily lateness deduction'
+  );
+});
+
+await runCase('flexible same-day sessions sum worked minutes before comparing required hours', () => {
+  const emp = {
+    id: 'u-flex',
+    full_name: 'Flex Emp',
+    role: 'employee',
+    basic_salary: 9000,
+    kpi_unit: 'tasks',
+    manager_id: null,
+    shift_id: morning.id,
+    shift: morning,
+    is_flexible: true,
+  };
+  const settings = { grace_period_mins: 15 };
+  const dailyRate = 9000 / 30;
+  const hourlyRate = dailyRate / 8;
+  const splitSessions = computePayrollLateness({
+    emp,
+    checkins: [
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T09:00:00+02:00',
+        check_out_time: '2026-12-13T13:00:00+02:00',
+      },
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T14:00:00+02:00',
+        check_out_time: '2026-12-13T18:00:00+02:00',
+      },
+    ],
+    dailyRate,
+    hourlyRate,
+    requiredHours: 8,
+    settings,
+    assignments: indexAssignments([]),
+    shiftsById,
+  });
+  assert.equal(splitSessions.lateDetailsList.length, 0);
+  assert.equal(splitSessions.latenessDeductions, 0);
+
+  const shortDay = computePayrollLateness({
+    emp,
+    checkins: [
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T09:00:00+02:00',
+        check_out_time: '2026-12-13T12:00:00+02:00',
+      },
+      {
+        date: '2026-12-13',
+        check_in_time: '2026-12-13T13:00:00+02:00',
+        check_out_time: '2026-12-13T15:00:00+02:00',
+      },
+    ],
+    dailyRate,
+    hourlyRate,
+    requiredHours: 8,
+    settings,
+    assignments: indexAssignments([]),
+    shiftsById,
+  });
+  // 3h + 2h = 5h vs 8h required => 180 shortage minutes, one day only.
+  assert.equal(shortDay.lateDetailsList.length, 1);
+  assert.equal(shortDay.lateDetailsList[0].date, '2026-12-13');
+  assert.equal(shortDay.lateDetailsList[0].delayMins, 180);
+  assert.equal(shortDay.latenessDeductions, Math.round((180 / 60) * hourlyRate));
+});
+
 await runCase('payroll lateness uses the matching split period', () => {
   const result = computePayrollLateness({
     emp: {

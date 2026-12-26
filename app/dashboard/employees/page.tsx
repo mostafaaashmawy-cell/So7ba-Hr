@@ -285,7 +285,11 @@ export default function EmployeeDirectoryPage() {
         if (userListErr) {
           console.error('Error fetching employee list:', userListErr);
         } else if (userList) {
-          setUsers(userList as UserProfile[]);
+          const scopedUsers =
+            profile.role === 'manager'
+              ? (userList as UserProfile[]).filter((row) => row.manager_id === profile.id)
+              : (userList as UserProfile[]);
+          setUsers(scopedUsers);
         }
 
         // Fetch tenant seat limit
@@ -378,6 +382,7 @@ export default function EmployeeDirectoryPage() {
   // Filtered & Paginated records
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
+      if (isManager && currentUser && u.manager_id !== currentUser.id) return false;
       const q = searchQuery.toLowerCase().trim();
       const nameMatch =
         u.full_name?.toLowerCase().includes(q) ||
@@ -395,7 +400,7 @@ export default function EmployeeDirectoryPage() {
 
       return true;
     });
-  }, [users, searchQuery, filterDept, filterRole, filterPayout, filterContract]);
+  }, [users, searchQuery, filterDept, filterRole, filterPayout, filterContract, isManager, currentUser]);
 
   const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
   const paginatedUsers = useMemo(() => {

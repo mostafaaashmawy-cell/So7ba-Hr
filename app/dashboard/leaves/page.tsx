@@ -63,12 +63,31 @@ export default function LeaveApprovalsPage() {
     }
     setCurrentUser(profile as UserProfile);
 
+    let reportIds: string[] | null = null;
+    if (profile.role === 'manager') {
+      const { data: reports } = await supabase
+        .from('users')
+        .select('id')
+        .eq('tenant_id', profile.tenant_id)
+        .eq('manager_id', profile.id);
+      reportIds = (reports || []).map((row) => row.id);
+    }
+
     // Fetch leaves for tenant with explicit foreign key
-    const { data: leavesData } = await supabase
+    let leavesQuery = supabase
       .from('leaves_permissions')
       .select('*, user:users!user_id(*, department:departments(*))')
       .eq('tenant_id', profile.tenant_id)
       .order('created_at', { ascending: false });
+    if (reportIds) {
+      if (reportIds.length === 0) {
+        setLeaves([]);
+        setLoading(false);
+        return;
+      }
+      leavesQuery = leavesQuery.in('user_id', reportIds);
+    }
+    const { data: leavesData } = await leavesQuery;
 
     if (leavesData) {
       setLeaves(leavesData as LeaveWithUser[]);
@@ -102,7 +121,7 @@ export default function LeaveApprovalsPage() {
       };
       const updatedTrail = [...existingTrail, newStep];
 
-      const { error } = await supabase
+      const { data: updatedRows, error } = await supabase
         .from('leaves_permissions')
         .update({
           status: newStatus,
@@ -110,9 +129,17 @@ export default function LeaveApprovalsPage() {
           reviewed_at: new Date().toISOString(),
           approval_trail: updatedTrail,
         })
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
 
       if (error) throw error;
+      if (!updatedRows || updatedRows.length === 0) {
+        throw new Error(
+          isRtl
+            ? 'تعذر تحديث الطلب. قد لا تملك صلاحية اعتماده أو أنه لم يعد متاحاً.'
+            : 'The leave request could not be updated. You may not have permission, or the row is no longer available.'
+        );
+      }
 
       setLeaves((prev) =>
         prev.map((item) =>

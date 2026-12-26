@@ -21,6 +21,7 @@ import StatCards from '@/components/dashboard/StatCards';
 import HRIntelligenceDashboard from '@/components/analytics/HRIntelligenceDashboard';
 import EmployeePerformanceTable from '@/components/dashboard/EmployeePerformanceTable';
 import HomeTaskAnalytics from '@/components/dashboard/HomeTaskAnalytics';
+import { getRequestLanguage } from '@/lib/i18n/requestLanguage';
 import {
   Wand2,
   DollarSign,
@@ -33,6 +34,8 @@ import {
 } from 'lucide-react';
 
 export default async function SuperAdminDashboardPage() {
+  const language = await getRequestLanguage();
+  const isRtl = language === 'ar';
   const supabase = await createClient();
 
   const {
@@ -61,6 +64,10 @@ export default async function SuperAdminDashboardPage() {
   }
 
   const admin = userProfile as UserProfile;
+
+  if (admin?.role === 'manager') {
+    redirect('/dashboard/manager');
+  }
 
   if (admin?.role !== 'super_admin') {
     redirect('/dashboard/employee');
@@ -206,15 +213,15 @@ export default async function SuperAdminDashboardPage() {
           <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Company Advance Liability MTD
+                {isRtl ? 'التزام السلف على مستوى الشركة هذا الشهر' : 'Company Advance Liability MTD'}
               </span>
               <div className="flex items-baseline gap-2">
                 <span className="text-lg font-extrabold text-slate-950 dark:text-white font-sans">
-                  {totalAdvancesMTD.toLocaleString()} EGP
+                  {totalAdvancesMTD.toLocaleString()} {isRtl ? 'ج.م' : 'EGP'}
                 </span>
                 {tenantAdvanceBudget > 0 && (
                   <span className="text-xs font-semibold text-slate-400 font-sans">
-                    / {tenantAdvanceBudget.toLocaleString()} EGP Budget ({Math.min(100, Math.round((totalAdvancesMTD / tenantAdvanceBudget) * 100))}%)
+                    / {tenantAdvanceBudget.toLocaleString()} {isRtl ? 'ج.م ميزانية' : 'EGP Budget'} ({Math.min(100, Math.round((totalAdvancesMTD / tenantAdvanceBudget) * 100))}%)
                   </span>
                 )}
               </div>
@@ -223,7 +230,7 @@ export default async function SuperAdminDashboardPage() {
               href="/dashboard/payroll#advances"
               className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs font-bold transition-all"
             >
-              Review Advances →
+              {isRtl ? 'مراجعة السلف ←' : 'Review Advances →'}
             </Link>
           </div>
 
@@ -231,16 +238,17 @@ export default async function SuperAdminDashboardPage() {
           <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Probation Endings (Next 14 Days)
+                {isRtl ? 'انتهاء فترة التجربة (خلال 14 يوماً)' : 'Probation Endings (Next 14 Days)'}
               </span>
               <span className="text-lg font-extrabold text-slate-950 dark:text-white font-sans flex items-center gap-1.5">
                 {probationAlerts.length > 0 ? (
                   <span className="text-amber-600 dark:text-amber-400">
-                    ⚠️ {probationAlerts.length} Employees Awaiting Confirmation
+                    ⚠️ {probationAlerts.length}{' '}
+                    {isRtl ? 'موظفين بانتظار التثبيت' : 'Employees Awaiting Confirmation'}
                   </span>
                 ) : (
                   <span className="text-emerald-600 dark:text-emerald-400 text-sm font-bold">
-                    ✓ All Team Members Confirmed
+                    {isRtl ? '✓ تم تثبيت جميع أعضاء الفريق' : '✓ All Team Members Confirmed'}
                   </span>
                 )}
               </span>
@@ -249,7 +257,7 @@ export default async function SuperAdminDashboardPage() {
               href="/dashboard/employees"
               className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-bold transition-all"
             >
-              Directory →
+              {isRtl ? 'الدليل ←' : 'Directory →'}
             </Link>
           </div>
         </div>

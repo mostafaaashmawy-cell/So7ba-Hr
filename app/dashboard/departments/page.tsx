@@ -108,6 +108,7 @@ export default function DepartmentsPage() {
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDeptName.trim() || !currentUser?.tenant_id) return;
+    if (currentUser.role !== 'super_admin') return;
 
     setSaving(true);
     setMsg(null);
@@ -194,14 +195,16 @@ export default function DepartmentsPage() {
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
-            <button
-              type="button"
-              onClick={() => setShowAddModal(true)}
-              className="gradient-btn px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isRtl ? 'إضافة قسم جديد' : 'New Department'}</span>
-            </button>
+            {currentUser?.role === 'super_admin' && (
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className="gradient-btn px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isRtl ? 'إضافة قسم جديد' : 'New Department'}</span>
+              </button>
+            )}
           </div>
         </div>
 

@@ -34,6 +34,34 @@ function punchDate(punch: AttendancePunch): string {
   return 'Day';
 }
 
+function groupPunchesByDate(
+  checkins: AttendancePunch[]
+): Map<string, AttendancePunch[]> {
+  const grouped = new Map<string, AttendancePunch[]>();
+  checkins.forEach((punch) => {
+    const dateIso = punchDate(punch);
+    const bucket = grouped.get(dateIso);
+    if (bucket) bucket.push(punch);
+    else grouped.set(dateIso, [punch]);
+  });
+  return grouped;
+}
+
+function earliestCheckInPunch(punches: AttendancePunch[]): AttendancePunch | null {
+  let earliest: AttendancePunch | null = null;
+  let earliestMs = Number.POSITIVE_INFINITY;
+  punches.forEach((punch) => {
+    if (!punch.check_in_time) return;
+    const ms = Date.parse(punch.check_in_time);
+    const comparable = Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+    if (!earliest || comparable < earliestMs) {
+      earliest = punch;
+      earliestMs = comparable;
+    }
+  });
+  return earliest;
+}
+
 export function resolveScheduleForEmployeeDate(params: {
   emp: UserProfile;
   dateIso: string;
@@ -74,24 +102,33 @@ export function computePayrollLateness(params: {
     return { latenessDeductions: 0, totalLateMinutes: 0, lateDetailsList };
   }
 
+  const punchesByDate = groupPunchesByDate(checkins);
+
   if (emp.is_flexible) {
-    checkins.forEach((c) => {
-      if (c.check_in_time && c.check_out_time) {
-        const workedMinutes = calculateWorkingMinutes(c.check_in_time, c.check_out_time);
-        const requiredMinutes = requiredHours * 60;
-        if (workedMinutes < requiredMinutes) {
-          const shortageMins = requiredMinutes - workedMinutes;
-          if (shortageMins > gracePeriod) {
-            const shortageHours = shortageMins / 60;
-            const dayDeduction = shortageHours * hourlyRate;
-            latenessDeductions += dayDeduction;
-            totalLateMinutes += shortageMins;
-            lateDetailsList.push({
-              date: punchDate(c),
-              delayMins: shortageMins,
-              deduction: Math.round(dayDeduction),
-            });
-          }
+    punchesByDate.forEach((dayPunches, dateIso) => {
+      let workedMinutes = 0;
+      let completeSessions = 0;
+      dayPunches.forEach((c) => {
+        if (c.check_in_time && c.check_out_time) {
+          workedMinutes += calculateWorkingMinutes(c.check_in_time, c.check_out_time);
+          completeSessions += 1;
+        }
+      });
+      if (completeSessions === 0) return;
+
+      const requiredMinutes = requiredHours * 60;
+      if (workedMinutes < requiredMinutes) {
+        const shortageMins = requiredMinutes - workedMinutes;
+        if (shortageMins > gracePeriod) {
+          const shortageHours = shortageMins / 60;
+          const dayDeduction = shortageHours * hourlyRate;
+          latenessDeductions += dayDeduction;
+          totalLateMinutes += shortageMins;
+          lateDetailsList.push({
+            date: dateIso,
+            delayMins: shortageMins,
+            deduction: Math.round(dayDeduction),
+          });
         }
       }
     });
@@ -102,9 +139,9 @@ export function computePayrollLateness(params: {
     };
   }
 
-  checkins.forEach((c) => {
-    if (!c.check_in_time) return;
-    const dateIso = punchDate(c);
+  punchesByDate.forEach((dayPunches, dateIso) => {
+    const earliest = earliestCheckInPunch(dayPunches);
+    if (!earliest?.check_in_time) return;
     const schedule = resolveScheduleForEmployeeDate({
       emp,
       dateIso,
@@ -112,7 +149,7 @@ export function computePayrollLateness(params: {
       shiftsById,
       settings,
     });
-    const delayMins = calculateEffectiveLatenessMinutes(c.check_in_time, schedule);
+    const delayMins = calculateEffectiveLatenessMinutes(earliest.check_in_time, schedule);
 
     if (delayMins > gracePeriod) {
       totalLateMinutes += delayMins - gracePeriod;
