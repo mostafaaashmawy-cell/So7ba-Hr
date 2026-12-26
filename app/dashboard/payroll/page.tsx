@@ -187,6 +187,10 @@ export default function PayrollPage() {
         .single();
 
       if (profile) {
+        if (profile.role === 'manager') {
+          router.push('/dashboard/manager');
+          return;
+        }
         if (profile.role !== 'super_admin') {
           router.push('/dashboard/employee');
           return;

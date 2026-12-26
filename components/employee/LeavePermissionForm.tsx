@@ -71,6 +71,48 @@ export default function LeavePermissionForm({
       return;
     }
 
+    const duplicateStatuses = new Set(['pending', 'approved', 'active']);
+    const localDuplicate = records.some(
+      (row) =>
+        row.date === date &&
+        row.type === type &&
+        duplicateStatuses.has(String(row.status || '').toLowerCase())
+    );
+    if (localDuplicate) {
+      setMsg({
+        text: isRtl
+          ? 'لديك بالفعل طلب قيد المراجعة أو معتمد لنفس التاريخ ونفس النوع.'
+          : 'You already have a pending or approved request for this date and type.',
+        error: true,
+      });
+      setLoading(false);
+      return;
+    }
+
+    const { data: existingRows, error: duplicateErr } = await supabase
+      .from('leaves_permissions')
+      .select('id, status')
+      .eq('user_id', userId)
+      .eq('date', date)
+      .eq('type', type)
+      .in('status', ['pending', 'approved', 'active']);
+
+    if (duplicateErr) {
+      setMsg({ text: duplicateErr.message, error: true });
+      setLoading(false);
+      return;
+    }
+    if (existingRows && existingRows.length > 0) {
+      setMsg({
+        text: isRtl
+          ? 'لديك بالفعل طلب قيد المراجعة أو معتمد لنفس التاريخ ونفس النوع.'
+          : 'You already have a pending or approved request for this date and type.',
+        error: true,
+      });
+      setLoading(false);
+      return;
+    }
+
     if (type === 'permission') {
       const selectedMonthStr = date.slice(0, 7); // check limit for the requested month
       const countInSelectedMonth = records.filter(
