@@ -167,7 +167,10 @@ export default async function EmployeeDashboardPage() {
             userId={targetUserId}
             initialRecords={(leavesHistory as LeavePermissionRecord[]) || []}
             holidayWorkCount={holidayWorkCount}
-            annualLeaveAllowance={user?.annual_leave_allowance ?? 21}
+            annualLeaveAllowance={user?.annual_leave_allowance ?? null}
+            casualLeaveAllowance={user?.casual_leave_allowance ?? null}
+            sickLeaveAllowance={user?.sick_leave_allowance ?? null}
+            workDays={(tenantSettings?.work_days as string[] | undefined) || null}
             userRole={user?.role || 'employee'}
             managerId={user?.manager_id || null}
             tenantId={user?.tenant_id}

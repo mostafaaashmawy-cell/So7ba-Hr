@@ -20,6 +20,10 @@ import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import CairoClockBadge from '@/components/common/CairoClockBadge';
+import {
+  evaluateSameDayCheckinPolicy,
+  sameDayCheckinBlockedMessage,
+} from '@/lib/utils/checkinPolicy';
 
 interface AttendanceWidgetProps {
   userId: string;
@@ -210,6 +214,16 @@ export default function AttendanceWidget({ userId, initialAttendance }: Attendan
     }
 
     const tenantId = userProfile?.tenant_id || tenantSettings?.tenant_id;
+    const policy = evaluateSameDayCheckinPolicy({
+      allowMultipleCheckinsPerDay: Boolean(tenantSettings?.allow_multiple_checkins_per_day),
+      sessions,
+      todayIso: todayStr,
+    });
+    if (!policy.allowed && policy.reason === 'same_day_completed') {
+      setErrorMsg(sameDayCheckinBlockedMessage(isRtl));
+      setLoading(false);
+      return;
+    }
 
     const { data, error } = await supabase
       .from('attendance')
@@ -307,6 +321,13 @@ export default function AttendanceWidget({ userId, initialAttendance }: Attendan
 
   const latestSession = sessions[0] || null;
   const isCheckedIn = !!latestSession && !latestSession.check_out_time;
+  const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  const checkinPolicy = evaluateSameDayCheckinPolicy({
+    allowMultipleCheckinsPerDay: Boolean(tenantSettings?.allow_multiple_checkins_per_day),
+    sessions,
+    todayIso,
+  });
+  const sameDayBlocked = !isCheckedIn && checkinPolicy.reason === 'same_day_completed';
 
   // Calculate total working hours across today's sessions and active session
   const calculateTotalWorkingMinutes = () => {
@@ -416,7 +437,7 @@ export default function AttendanceWidget({ userId, initialAttendance }: Attendan
           <button
             type="button"
             onClick={handleCheckIn}
-            disabled={loading}
+            disabled={loading || sameDayBlocked}
             className="flex-1 gradient-btn py-3.5 rounded-2xl text-xs font-bold text-white shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all"
           >
             {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}
@@ -434,6 +455,13 @@ export default function AttendanceWidget({ userId, initialAttendance }: Attendan
           </button>
         )}
       </div>
+
+      {sameDayBlocked && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{sameDayCheckinBlockedMessage(isRtl)}</span>
+        </div>
+      )}
 
       {/* Forgotten Check-out Notice Banner */}
       {sessions.some((s) => s.is_missing_checkout) && (

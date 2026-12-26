@@ -31,19 +31,8 @@ import {
   formatDate,
   getPayrollCycleForMonth,
 } from '@/lib/utils/dateUtils';
-import {
-  assertNoPayrollQueryError,
-  computePayrollAbsence,
-  fetchApprovedLeaveDates,
-} from '@/lib/utils/payrollLeaves';
-import { indexAssignments } from '@/lib/utils/effectiveShift';
-import {
-  computePayrollLateness,
-  computePayrollOvertimePay,
-  indexShifts,
-  resolveScheduleForEmployeeDate,
-} from '@/lib/utils/payrollShiftCalc';
-import type { ShiftAssignmentRecord, ShiftRecord } from '@/lib/types/database';
+import { assertNoPayrollQueryError } from '@/lib/utils/payrollLeaves';
+import { compileEmployeePayrollFromDb } from '@/lib/utils/payrollCompile';
 
 interface PayslipSummary {
   employee: UserProfile;
@@ -74,6 +63,8 @@ interface PayslipSummary {
   totalDeductions: number;
   netPay: number;
   releaseStatus: 'draft' | 'unpaid' | 'paid';
+  payrollRecordId?: string | null;
+  acknowledgedAt?: string | null;
 }
 
 export default function PayslipsPage() {
@@ -91,6 +82,7 @@ export default function PayslipsPage() {
   const [payslip, setPayslip] = useState<PayslipSummary | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
   const [payslipPending, setPayslipPending] = useState(false);
+  const [acknowledging, setAcknowledging] = useState(false);
 
   // Load User & Tenant Employees
   useEffect(() => {
@@ -161,12 +153,6 @@ export default function PayslipsPage() {
           (selectedEmpId === currentUser?.id ? currentUser : null);
         if (!emp) return;
 
-        const startStr = `${selectedMonth}-01`;
-        const [y, m] = selectedMonth.split('-').map(Number);
-        const lastDay = new Date(y, m, 0).getDate();
-        const endStr = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
-
-        // Cycle calculation based on payroll cycle start day
         setCompileError(null);
         setPayslipPending(false);
         const tenantId = currentUser!.tenant_id;
@@ -190,25 +176,6 @@ export default function PayslipsPage() {
         const cycleInfo = getPayrollCycleForMonth(selectedMonth, cycleCutoff);
         const cyclePeriod = `${formatDate(cycleInfo.startStr)} - ${formatDate(cycleInfo.endStr)}`;
 
-        const { data: shiftRows, error: shiftsErr } = await supabase
-          .from('shifts')
-          .select('*')
-          .eq('tenant_id', tenantId);
-        assertNoPayrollQueryError(shiftsErr, 'shift schedules', 'جداول الورديات', isRtl);
-
-        const { data: assignmentRows, error: assignmentErr } = await supabase
-          .from('shift_assignments')
-          .select('*')
-          .eq('tenant_id', tenantId)
-          .eq('user_id', emp.id)
-          .gte('assignment_date', startStr)
-          .lte('assignment_date', endStr);
-        assertNoPayrollQueryError(assignmentErr, 'shift assignments', 'تعيينات الورديات اليومية', isRtl);
-
-        const shiftsById = indexShifts((shiftRows || []) as ShiftRecord[]);
-        const assignments = indexAssignments((assignmentRows || []) as ShiftAssignmentRecord[]);
-
-        // Check if an official approved payroll record already exists in database
         const { data: savedRecord, error: savedErr } = await supabase
           .from('payroll_records')
           .select('*')
@@ -278,202 +245,20 @@ export default function PayslipsPage() {
             totalDeductions: d.totalDeductions ?? Number(savedRecord.total_deductions),
             netPay: d.netPay ?? Number(savedRecord.net_salary),
             releaseStatus,
+            payrollRecordId: savedRecord.id,
+            acknowledgedAt: savedRecord.acknowledged_at || null,
           });
           setLoading(false);
           return;
         }
 
-        // 1. Sales & Commissions
-        let commissions = 0;
-        if (settings?.enable_commissions !== false) {
-          const { data: sales, error: salesErr } = await supabase
-            .from('sales_logs')
-            .select('amount')
-            .eq('tenant_id', tenantId)
-            .eq('user_id', emp.id)
-            .eq('status', 'approved')
-            .gte('date', startStr)
-            .lte('date', endStr);
-          assertNoPayrollQueryError(salesErr, 'sales commissions', 'سجل المبيعات والعمولات', isRtl);
-
-          const totalSales = sales
-            ? sales.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0)
-            : 0;
-          const rate = Number(emp.commission_rate ?? 5);
-          commissions = totalSales * (rate / 100);
-        }
-
-        // 2. Financial Adjustments (Bonuses & Penalties)
-        let bonuses = 0;
-        let penalties = 0;
-        const { data: adjustments, error: adjErr } = await supabase
-          .from('financial_adjustments')
-          .select('amount, type, status')
-          .eq('tenant_id', tenantId)
-          .eq('user_id', emp.id)
-          .gte('month', startStr)
-          .lte('month', endStr);
-        assertNoPayrollQueryError(adjErr, 'financial adjustments', 'المكافآت والجزاءات المالية', isRtl);
-
-        if (adjustments) {
-          adjustments.forEach((a) => {
-            if (a.status === 'approved' || !a.status) {
-              if (a.type === 'bonus' || a.type === 'holiday_comp') {
-                bonuses += Number(a.amount ?? 0);
-              }
-              if (a.type === 'deduction' || (a.type as string) === 'penalty') {
-                penalties += Number(a.amount ?? 0);
-              }
-            }
-          });
-        }
-
-        // 3. Approved Advances
-        let advances = 0;
-        if (settings?.enable_advances !== false) {
-          const { data: advs, error: advErr } = await supabase
-            .from('advances')
-            .select('amount, status')
-            .eq('tenant_id', tenantId)
-            .eq('user_id', emp.id)
-            .eq('month', startStr)
-            .eq('status', 'approved');
-          assertNoPayrollQueryError(advErr, 'salary advances', 'السلف المعتمدة', isRtl);
-
-          if (advs) {
-            advances = advs.reduce((acc, curr) => acc + Number(curr.amount ?? 0), 0);
-          }
-        }
-
-        // 4. Basic Salary, Proration & Rates
-        const fullBasicSalary = Number(emp.basic_salary ?? 0);
-        let basicSalary = fullBasicSalary;
-        let isProrated = false;
-        let proratedDays = lastDay;
-
-        if (emp.hire_date && emp.hire_date > startStr) {
-          const hireD = new Date(emp.hire_date);
-          const activeDays = Math.max(1, lastDay - hireD.getDate() + 1);
-          basicSalary = Math.round((activeDays / lastDay) * fullBasicSalary);
-          isProrated = true;
-          proratedDays = activeDays;
-        } else if (emp.contract_end_date && emp.contract_end_date < endStr && emp.contract_end_date >= startStr) {
-          const endD = new Date(emp.contract_end_date);
-          const activeDays = Math.max(1, endD.getDate());
-          basicSalary = Math.round((activeDays / lastDay) * fullBasicSalary);
-          isProrated = true;
-          proratedDays = activeDays;
-        }
-
-        const dailyRate = fullBasicSalary > 0 ? fullBasicSalary / 30 : 0;
-        const requiredHours = Number(emp.required_daily_hours ?? 8);
-        const hourlyRate = dailyRate > 0 && requiredHours > 0 ? dailyRate / requiredHours : 0;
-
-        // 5. Attendance & Shift Lateness Deductions
-        const { data: checkins, error: attErr } = await supabase
-          .from('attendance')
-          .select('*')
-          .eq('tenant_id', tenantId)
-          .eq('user_id', emp.id)
-          .gte('date', startStr)
-          .lte('date', endStr);
-        assertNoPayrollQueryError(attErr, 'attendance records', 'سجلات الحضور والانصراف', isRtl);
-
-        const latenessResult = computePayrollLateness({
+        const compiled = await compileEmployeePayrollFromDb(supabase, {
           emp,
-          checkins,
-          dailyRate,
-          hourlyRate,
-          requiredHours,
-          settings,
-          assignments,
-          shiftsById,
-        });
-        const latenessDeductions = latenessResult.latenessDeductions;
-        const totalLateMinutes = latenessResult.totalLateMinutes;
-        const lateDetailsList = latenessResult.lateDetailsList;
-        const lateDaysCount = lateDetailsList.length;
-
-        // 4b. Fetch Approved Single-Day Leaves from `leaves_permissions` & Compute Absence
-        const { paidExcusedDates } = await fetchApprovedLeaveDates(supabase, {
           tenantId,
-          userId: emp.id,
-          startStr,
-          endStr,
+          selectedMonth,
+          settings,
           isRtl,
         });
-
-        const todayCairoStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-
-        const scheduledWorkDays: string[] =
-          emp.custom_schedule_enabled && emp.custom_work_days && emp.custom_work_days.length > 0
-            ? emp.custom_work_days
-            : emp.shift?.work_days && emp.shift.work_days.length > 0
-              ? emp.shift.work_days
-              : settings?.work_days && settings.work_days.length > 0
-                ? settings.work_days
-                : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-
-        const attendedDatesSet = new Set<string>();
-        if (checkins) {
-          checkins.forEach((c) => {
-            if (c.date) attendedDatesSet.add(c.date);
-            else if (c.check_in_time) {
-              attendedDatesSet.add(c.check_in_time.slice(0, 10));
-            }
-          });
-        }
-
-        const { absentDatesList, absentDaysCount, absenceDeductions } = computePayrollAbsence({
-          startStr,
-          endStr,
-          todayCairoStr,
-          scheduledWorkDays,
-          attendedDatesSet,
-          paidExcusedDates,
-          hireDate: emp.hire_date,
-          contractEndDate: emp.contract_end_date,
-          dailyRate,
-          isScheduledWorkDay: (dateIso) =>
-            resolveScheduleForEmployeeDate({
-              emp,
-              dateIso,
-              assignments,
-              shiftsById,
-              settings,
-            }).isWorkDay,
-        });
-
-        // 5. Insurances
-        const socialInsurance = Number(emp.social_insurance ?? 0);
-        const healthInsurance = Number(emp.health_insurance ?? 0);
-
-        const overtime = computePayrollOvertimePay({
-          emp,
-          checkins,
-          hourlyRate,
-          requiredHours,
-          settings,
-          assignments,
-          shiftsById,
-        });
-
-        // 7. Night Shift Allowance
-        const nightShiftAllowance = emp.shift?.night_shift_allowance ? Number(emp.shift.night_shift_allowance) : 0;
-
-        const grossEarnings = basicSalary + commissions + bonuses + overtime + nightShiftAllowance;
-
-        // 8. Income Tax
-        let incomeTax = 0;
-        if (settings?.enable_income_tax !== false && Number(emp.income_tax_rate ?? 0) > 0) {
-          const taxableBase = Math.max(0, grossEarnings - socialInsurance);
-          incomeTax = Math.round(taxableBase * (Number(emp.income_tax_rate) / 100));
-        }
-
-        const totalDeductions = Math.round(
-          advances + penalties + latenessDeductions + absenceDeductions + socialInsurance + healthInsurance + incomeTax
-        );
-        const netPay = Math.max(0, grossEarnings - totalDeductions);
 
         const refNum = `PAY-${selectedMonth.replace('-', '')}-${emp.id.substring(0, 6).toUpperCase()}`;
 
@@ -487,29 +272,31 @@ export default function PayslipsPage() {
             month: 'long',
             day: 'numeric',
           }),
-          basicSalary,
-          isProrated,
-          proratedDays,
-          commissions,
-          bonuses,
-          overtime,
-          nightShiftAllowance,
-          grossEarnings,
-          advances,
-          penalties,
-          latenessDeductions,
-          lateDaysCount,
-          totalLateMinutes: Math.round(totalLateMinutes),
-          lateDetailsList,
-          absenceDeductions,
-          absentDaysCount,
-          absentDatesList,
-          incomeTax,
-          socialInsurance,
-          healthInsurance,
-          totalDeductions,
-          netPay,
+          basicSalary: compiled.basicSalary,
+          isProrated: compiled.isProrated,
+          proratedDays: compiled.proratedDays,
+          commissions: compiled.commissionPaid,
+          bonuses: compiled.bonuses,
+          overtime: compiled.overtime,
+          nightShiftAllowance: compiled.nightShiftAllowance,
+          grossEarnings: compiled.grossEarnings,
+          advances: compiled.advances,
+          penalties: compiled.penalties,
+          latenessDeductions: compiled.latenessDeductions,
+          lateDaysCount: compiled.lateDaysCount,
+          totalLateMinutes: compiled.totalLateMinutes,
+          lateDetailsList: compiled.lateDetailsList,
+          absenceDeductions: compiled.absenceDeductions,
+          absentDaysCount: compiled.absentDaysCount,
+          absentDatesList: compiled.absentDatesList,
+          incomeTax: compiled.incomeTax,
+          socialInsurance: compiled.socialInsurance,
+          healthInsurance: compiled.healthInsurance,
+          totalDeductions: compiled.totalDeductions,
+          netPay: compiled.netPay,
           releaseStatus,
+          payrollRecordId: savedRecord?.id || null,
+          acknowledgedAt: savedRecord?.acknowledged_at || null,
         });
       } catch (err) {
         console.error('Payslip compile error:', err);
@@ -532,6 +319,32 @@ export default function PayslipsPage() {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleAcknowledgePayslip = async () => {
+    if (!payslip?.payrollRecordId) return;
+    setAcknowledging(true);
+    setCompileError(null);
+    try {
+      const { data, error } = await supabase.rpc('acknowledge_my_payslip', {
+        p_payroll_record_id: payslip.payrollRecordId,
+      });
+      if (error) throw error;
+      setPayslip({
+        ...payslip,
+        acknowledgedAt: typeof data === 'string' ? data : new Date().toISOString(),
+      });
+    } catch (err: unknown) {
+      setCompileError(
+        err instanceof Error
+          ? err.message
+          : isRtl
+            ? 'تعذر تأكيد استلام الراتب.'
+            : 'Could not acknowledge this payslip.'
+      );
+    } finally {
+      setAcknowledging(false);
+    }
   };
 
   const isPrivileged = currentUser?.role === 'super_admin' || currentUser?.role === 'manager';
@@ -1039,11 +852,43 @@ export default function PayslipsPage() {
                   )}
                 </div>
 
-                <div className="space-y-8">
+                <div className="space-y-3">
                   <span className="font-bold text-slate-500 block">
                     {isRtl ? 'توقيع واستلام الموظف' : 'Employee Acknowledgment'}
                   </span>
                   <div className="border-b border-dashed border-slate-300 dark:border-slate-700 w-32 mx-auto" />
+                  {payslip.acknowledgedAt ? (
+                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold block">
+                      {isRtl
+                        ? `تم الإقرار بالاستلام ${new Date(payslip.acknowledgedAt).toLocaleString('ar-EG')}`
+                        : `Acknowledged on ${new Date(payslip.acknowledgedAt).toLocaleString('en-US')}`}
+                    </span>
+                  ) : payslip.releaseStatus === 'paid' &&
+                    currentUser?.id === payslip.employee.id &&
+                    payslip.payrollRecordId ? (
+                    <button
+                      type="button"
+                      onClick={handleAcknowledgePayslip}
+                      disabled={acknowledging}
+                      className="print:hidden mt-2 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50"
+                    >
+                      {acknowledging
+                        ? isRtl
+                          ? 'جاري التأكيد...'
+                          : 'Confirming...'
+                        : isRtl
+                          ? 'تأكيد استلام الراتب'
+                          : 'Confirm Receipt'}
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-slate-400 block">
+                      {payslip.releaseStatus === 'paid'
+                        ? isRtl
+                          ? 'بانتظار إقرار الموظف'
+                          : 'Awaiting employee acknowledgment'
+                        : ''}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

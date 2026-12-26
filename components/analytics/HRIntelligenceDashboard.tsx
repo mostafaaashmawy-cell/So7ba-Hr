@@ -106,7 +106,7 @@ export default function HRIntelligenceDashboard({
     if (!deptLeavesMap[deptName]) {
       deptLeavesMap[deptName] = { unusedDays: 0, consumedDays: 0, totalAccrued: 0 };
     }
-    const allowance = Number(u.annual_leave_allowance || 21);
+    const allowance = Number(u.annual_leave_allowance || 0);
     deptLeavesMap[deptName].totalAccrued += allowance;
   });
 
@@ -115,7 +115,7 @@ export default function HRIntelligenceDashboard({
       const user = users.find((u) => u.id === l.user_id);
       const deptName = user?.department?.name || (isRtl ? 'عام' : 'General');
       if (deptLeavesMap[deptName]) {
-        deptLeavesMap[deptName].consumedDays += 1;
+        deptLeavesMap[deptName].consumedDays += Number(l.days_count || 1);
       }
     }
   });

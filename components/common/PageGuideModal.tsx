@@ -67,8 +67,8 @@ const GUIDES_BY_ROUTE: Record<string, GuideSection> = {
       {
         headingEn: 'Leaves & Hourly Permission Requests',
         headingAr: 'طلب الإجازات والأذونات الساعية',
-        descEn: 'Submit daily leaves (deducted from 21-day annual balance + holiday compensations) or morning/evening excuses.',
-        descAr: 'تقديم طلبات الإجازات السنوية (21 يوماً + رصيد العمل بالعطلات) أو الأذونات الصباحية والمسائية.',
+        descEn: 'Submit single-day or multi-day leaves against the balances configured by the Super Admin, or morning/evening excuses.',
+        descAr: 'تقديم طلبات إجازة ليوم واحد أو عدة أيام وفق الأرصدة التي يحددها المسؤول الرئيسي، أو الأذونات الصباحية والمسائية.',
       },
       {
         headingEn: 'Salary Advance Engine',

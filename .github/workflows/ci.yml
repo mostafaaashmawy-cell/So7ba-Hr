@@ -41,6 +41,7 @@ jobs:
           node scripts/test-safe-fetch.mjs
           node scripts/test-payroll-leaves.mjs
           node scripts/test-shifts-and-advances.mjs
+          node scripts/test-phase1-hr.mjs
 
       - name: Build
         env:

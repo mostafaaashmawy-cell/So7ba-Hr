@@ -99,7 +99,9 @@ interface EditFormState {
   probation_period: number;
   probation_end_date: string;
   contract_end_date: string;
-  annual_leave_allowance: number;
+  annual_leave_allowance: number | '';
+  casual_leave_allowance: number | '';
+  sick_leave_allowance: number | '';
   shift_id: string;
   is_remote: boolean;
   is_flexible: boolean;
@@ -155,7 +157,9 @@ const emptyForm: EditFormState = {
   probation_period: 3,
   probation_end_date: '',
   contract_end_date: '',
-  annual_leave_allowance: 21,
+  annual_leave_allowance: '',
+  casual_leave_allowance: '',
+  sick_leave_allowance: '',
   shift_id: '',
   is_remote: false,
   is_flexible: false,
@@ -455,7 +459,9 @@ export default function EmployeeDirectoryPage() {
       probation_period: Number(u.probation_period ?? 3),
       probation_end_date: u.probation_end_date || '',
       contract_end_date: u.contract_end_date || '',
-      annual_leave_allowance: Number(u.annual_leave_allowance ?? 21),
+      annual_leave_allowance: u.annual_leave_allowance ?? '',
+      casual_leave_allowance: u.casual_leave_allowance ?? '',
+      sick_leave_allowance: u.sick_leave_allowance ?? '',
       shift_id: u.shift_id || '',
       is_remote: !!u.is_remote,
       is_flexible: !!u.is_flexible,
@@ -550,7 +556,12 @@ export default function EmployeeDirectoryPage() {
         probation_period: Number(formData.probation_period ?? 3),
         probation_end_date: formData.probation_end_date || null,
         contract_end_date: formData.contract_end_date || null,
-        annual_leave_allowance: Number(formData.annual_leave_allowance ?? 21),
+        annual_leave_allowance:
+          formData.annual_leave_allowance === '' ? null : Number(formData.annual_leave_allowance),
+        casual_leave_allowance:
+          formData.casual_leave_allowance === '' ? null : Number(formData.casual_leave_allowance),
+        sick_leave_allowance:
+          formData.sick_leave_allowance === '' ? null : Number(formData.sick_leave_allowance),
         shift_id: formData.shift_id || null,
         is_remote: formData.is_remote,
         is_flexible: formData.is_flexible,
@@ -1746,10 +1757,51 @@ export default function EmployeeDirectoryPage() {
                         </label>
                         <input
                           type="number"
+                          min="0"
                           value={formData.annual_leave_allowance}
                           onChange={(e) =>
-                            setFormData({ ...formData, annual_leave_allowance: Number(e.target.value) })
+                            setFormData({
+                              ...formData,
+                              annual_leave_allowance: e.target.value === '' ? '' : Number(e.target.value),
+                            })
                           }
+                          placeholder={isRtl ? 'يحدده المسؤول' : 'Set by admin'}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none font-sans"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-900 dark:text-slate-200 mb-1">
+                          {isRtl ? 'رصيد الإجازة العارضة (أيام):' : 'Casual Leave (Days):'}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={formData.casual_leave_allowance}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              casual_leave_allowance: e.target.value === '' ? '' : Number(e.target.value),
+                            })
+                          }
+                          placeholder={isRtl ? 'يحدده المسؤول' : 'Set by admin'}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none font-sans"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-900 dark:text-slate-200 mb-1">
+                          {isRtl ? 'رصيد الإجازة المرضية (أيام):' : 'Sick Leave (Days):'}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={formData.sick_leave_allowance}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              sick_leave_allowance: e.target.value === '' ? '' : Number(e.target.value),
+                            })
+                          }
+                          placeholder={isRtl ? 'يحدده المسؤول' : 'Set by admin'}
                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-950 dark:text-white focus:outline-none font-sans"
                         />
                       </div>
