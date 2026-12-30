@@ -29,6 +29,11 @@ import { useTenantSettings } from '@/lib/context/SettingsContext';
 import HumAiLogo from '@/components/common/HumAiLogo';
 import {
   formatDate,
+  formatUiDate,
+  formatUiDateTime,
+  formatUiNumber,
+  getCairoDateParts,
+  getCairoDateString,
   getPayrollCycleForMonth,
 } from '@/lib/utils/dateUtils';
 import { assertNoPayrollQueryError } from '@/lib/utils/payrollLeaves';
@@ -77,7 +82,7 @@ export default function PayslipsPage() {
   const [employees, setEmployees] = useState<UserProfile[]>([]);
   const [selectedEmpId, setSelectedEmpId] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>(
-    new Date().toISOString().substring(0, 7) // 'YYYY-MM'
+    getCairoDateString().substring(0, 7) // 'YYYY-MM'
   );
   const [payslip, setPayslip] = useState<PayslipSummary | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -212,12 +217,12 @@ export default function PayslipsPage() {
             cyclePeriod,
             referenceNumber: `PAY-${selectedMonth.replace('-', '')}-${emp.id.substring(0, 6).toUpperCase()}`,
             issueDate: savedRecord.paid_at
-              ? new Date(savedRecord.paid_at).toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', {
+              ? formatUiDate(savedRecord.paid_at, isRtl, {
                   year: 'numeric',
                   month: 'long',
                   day: 'numeric',
                 })
-              : new Date().toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', {
+              : formatUiDate(new Date(), isRtl, {
                   year: 'numeric',
                   month: 'long',
                   day: 'numeric',
@@ -267,7 +272,7 @@ export default function PayslipsPage() {
           month: selectedMonth,
           cyclePeriod,
           referenceNumber: refNum,
-          issueDate: new Date().toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', {
+          issueDate: formatUiDate(new Date(), isRtl, {
             year: 'numeric',
             month: 'long',
             day: 'numeric',
@@ -351,10 +356,12 @@ export default function PayslipsPage() {
 
   // Month selector options for last 12 months
   const monthOptions = Array.from({ length: 12 }, (_, i) => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - i);
-    const val = d.toISOString().substring(0, 7);
-    const label = d.toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', {
+    const cairo = getCairoDateParts();
+    const monthIndex = cairo.month - 1 - i;
+    const year = cairo.year + Math.floor(monthIndex / 12);
+    const month = ((monthIndex % 12) + 12) % 12;
+    const val = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const label = formatUiDate(new Date(Date.UTC(year, month, 15)), isRtl, {
       month: 'long',
       year: 'numeric',
     });
@@ -611,7 +618,7 @@ export default function PayslipsPage() {
                         )}
                       </span>
                       <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                        {payslip.basicSalary.toLocaleString()} EGP
+                        {formatUiNumber(payslip.basicSalary, isRtl)} EGP
                       </span>
                     </div>
 
@@ -620,7 +627,7 @@ export default function PayslipsPage() {
                         {isRtl ? 'عمولات المبيعات المعتمدة' : 'Approved Sales Commission'}
                       </span>
                       <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                        {payslip.commissions.toLocaleString()} EGP
+                        {formatUiNumber(payslip.commissions, isRtl)} EGP
                       </span>
                     </div>
 
@@ -629,7 +636,7 @@ export default function PayslipsPage() {
                         {isRtl ? 'المكافآت والبدلات الإضافية' : 'Bonuses & Incentives'}
                       </span>
                       <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                        {payslip.bonuses.toLocaleString()} EGP
+                        {formatUiNumber(payslip.bonuses, isRtl)} EGP
                       </span>
                     </div>
 
@@ -639,7 +646,7 @@ export default function PayslipsPage() {
                           {isRtl ? 'بدل ساعات العمل الإضافي' : 'Approved Overtime Pay'}
                         </span>
                         <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                          {payslip.overtime.toLocaleString()} EGP
+                          {formatUiNumber(payslip.overtime, isRtl)} EGP
                         </span>
                       </div>
                     )}
@@ -650,7 +657,7 @@ export default function PayslipsPage() {
                           {isRtl ? 'بدل الوردية الليلية' : 'Night Shift Allowance'}
                         </span>
                         <span className="font-extrabold font-sans text-purple-600 dark:text-purple-400">
-                          +{payslip.nightShiftAllowance.toLocaleString()} EGP
+                          +{formatUiNumber(payslip.nightShiftAllowance, isRtl)} EGP
                         </span>
                       </div>
                     )}
@@ -660,7 +667,7 @@ export default function PayslipsPage() {
                         {isRtl ? 'إجمالي الاستحقاقات (Gross)' : 'Total Gross Earnings'}
                       </span>
                       <span className="text-emerald-700 dark:text-emerald-300 font-sans text-sm">
-                        {payslip.grossEarnings.toLocaleString()} EGP
+                        {formatUiNumber(payslip.grossEarnings, isRtl)} EGP
                       </span>
                     </div>
                   </div>
@@ -682,7 +689,7 @@ export default function PayslipsPage() {
                         {isRtl ? 'سلف الراتب المسحوبة' : 'Salary Advances Deducted'}
                       </span>
                       <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                        {payslip.advances.toLocaleString()} EGP
+                        {formatUiNumber(payslip.advances, isRtl)} EGP
                       </span>
                     </div>
 
@@ -691,7 +698,7 @@ export default function PayslipsPage() {
                         {isRtl ? 'الجزاءات والخصومات الإدارية' : 'Penalties & Disciplinary'}
                       </span>
                       <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                        {payslip.penalties.toLocaleString()} EGP
+                        {formatUiNumber(payslip.penalties, isRtl)} EGP
                       </span>
                     </div>
 
@@ -704,7 +711,7 @@ export default function PayslipsPage() {
                             : `Unexcused Absence (${payslip.absentDaysCount || 0} days)`}
                         </span>
                         <span className={`font-extrabold font-sans ${(payslip.absenceDeductions || 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
-                          {Math.round(payslip.absenceDeductions || 0).toLocaleString()} EGP
+                          {formatUiNumber(Math.round(payslip.absenceDeductions || 0), isRtl)} EGP
                         </span>
                       </div>
                       {payslip.absentDatesList && payslip.absentDatesList.length > 0 && (
@@ -724,7 +731,7 @@ export default function PayslipsPage() {
                             : `Lateness & Work Shortage (${payslip.lateDaysCount || 0} days / ${payslip.totalLateMinutes || 0}m)`}
                         </span>
                         <span className={`font-extrabold font-sans ${(payslip.latenessDeductions || 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
-                          {Math.round(payslip.latenessDeductions).toLocaleString()} EGP
+                          {formatUiNumber(Math.round(payslip.latenessDeductions), isRtl)} EGP
                         </span>
                       </div>
                       {payslip.lateDetailsList && payslip.lateDetailsList.length > 0 && (
@@ -745,7 +752,7 @@ export default function PayslipsPage() {
                           {isRtl ? 'ضريبة كسب العمل' : 'Income Tax'}
                         </span>
                         <span className="font-extrabold font-sans text-rose-600 dark:text-rose-400">
-                          {payslip.incomeTax.toLocaleString()} EGP
+                          {formatUiNumber(payslip.incomeTax, isRtl)} EGP
                         </span>
                       </div>
                     )}
@@ -756,7 +763,7 @@ export default function PayslipsPage() {
                           {isRtl ? 'حصة التأمينات الاجتماعية' : 'Social Insurance'}
                         </span>
                         <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                          {payslip.socialInsurance.toLocaleString()} EGP
+                          {formatUiNumber(payslip.socialInsurance, isRtl)} EGP
                         </span>
                       </div>
                     )}
@@ -767,7 +774,7 @@ export default function PayslipsPage() {
                           {isRtl ? 'التأمين الطبي الخاص' : 'Health Insurance'}
                         </span>
                         <span className="font-extrabold font-sans text-slate-900 dark:text-white">
-                          {payslip.healthInsurance.toLocaleString()} EGP
+                          {formatUiNumber(payslip.healthInsurance, isRtl)} EGP
                         </span>
                       </div>
                     )}
@@ -777,7 +784,7 @@ export default function PayslipsPage() {
                         {isRtl ? 'إجمالي الاستقطاعات' : 'Total Deductions'}
                       </span>
                       <span className="text-rose-700 dark:text-rose-300 font-sans text-sm">
-                        {payslip.totalDeductions.toLocaleString()} EGP
+                        {formatUiNumber(payslip.totalDeductions, isRtl)} EGP
                       </span>
                     </div>
                   </div>
@@ -809,7 +816,7 @@ export default function PayslipsPage() {
 
                 <div className="text-center sm:text-end">
                   <div className="text-3xl sm:text-4xl font-black text-emerald-600 dark:text-emerald-400 font-sans tracking-tight">
-                    {Math.round(payslip.netPay).toLocaleString()}{' '}
+                    {formatUiNumber(Math.round(payslip.netPay), isRtl)}{' '}
                     <span className="text-base font-bold">EGP</span>
                   </div>
                 </div>
@@ -860,8 +867,8 @@ export default function PayslipsPage() {
                   {payslip.acknowledgedAt ? (
                     <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold block">
                       {isRtl
-                        ? `تم الإقرار بالاستلام ${new Date(payslip.acknowledgedAt).toLocaleString('ar-EG')}`
-                        : `Acknowledged on ${new Date(payslip.acknowledgedAt).toLocaleString('en-US')}`}
+                        ? `تم الإقرار بالاستلام ${formatUiDateTime(payslip.acknowledgedAt, true)}`
+                        : `Acknowledged on ${formatUiDateTime(payslip.acknowledgedAt, false)}`}
                     </span>
                   ) : payslip.releaseStatus === 'paid' &&
                     currentUser?.id === payslip.employee.id &&

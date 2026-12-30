@@ -19,6 +19,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { getCairoDateParts, getCairoDateString } from '@/lib/utils/dateUtils';
 
 interface EvaluationItem {
   id: string;
@@ -48,7 +49,7 @@ export default function EvaluationsPage() {
 
   // Date Picker Month
   const [selectedMonth, setSelectedMonth] = useState<string>(
-    new Date().toISOString().substring(0, 7) // 'YYYY-MM'
+    getCairoDateString().substring(0, 7) // 'YYYY-MM' in Africa/Cairo
   );
 
   // Form State
@@ -273,7 +274,7 @@ export default function EvaluationsPage() {
     }
   };
 
-  const currentDay = new Date().getDate();
+  const currentDay = getCairoDateParts().day;
   const showNudge = currentDay >= 22 && currentDay <= 25 && currentUser?.role !== 'employee';
   const isPrivileged = currentUser?.role === 'super_admin' || currentUser?.role === 'manager';
 

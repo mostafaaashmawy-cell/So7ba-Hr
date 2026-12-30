@@ -31,7 +31,7 @@ import { useTenantSettings } from '@/lib/context/SettingsContext';
 import HumAiLogo from '@/components/common/HumAiLogo';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { useRouter } from 'next/navigation';
-import { getCairoDateString } from '@/lib/utils/dateUtils';
+import { formatUiDate, formatUiNumber, getCairoDateString } from '@/lib/utils/dateUtils';
 import { assertNoPayrollQueryError } from '@/lib/utils/payrollLeaves';
 import { evaluateAdvanceOverrideWarnings } from '@/lib/utils/advanceApprovalCheck';
 import { compileEmployeePayrollFromDb } from '@/lib/utils/payrollCompile';
@@ -803,7 +803,7 @@ export default function PayrollPage() {
                       )}
                     </span>
                     <span className="font-bold font-sans">
-                      {payslipData.basicSalary.toLocaleString()} EGP
+                      {formatUiNumber(payslipData.basicSalary, isRtl)} EGP
                     </span>
                   </div>
                   {enableCommissions && (
@@ -814,21 +814,21 @@ export default function PayrollPage() {
                           : `Commissions (${payslipData.commissionRate}%):`}
                       </span>
                       <span className="font-bold font-sans">
-                        {payslipData.commission.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.commission, isRtl)} EGP
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                     <span>{isRtl ? 'المكافآت المعتمدة:' : 'Approved Bonuses:'}</span>
                     <span className="font-bold font-sans text-emerald-600 dark:text-emerald-400">
-                      {payslipData.bonuses.toLocaleString()} EGP
+                      {formatUiNumber(payslipData.bonuses, isRtl)} EGP
                     </span>
                   </div>
                   {enableOvertime && payslipData.overtime > 0 && (
                     <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                       <span>{isRtl ? 'العمل الإضافي (Overtime):' : 'Approved Overtime:'}</span>
                       <span className="font-bold font-sans text-emerald-600 dark:text-emerald-400">
-                        {payslipData.overtime.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.overtime, isRtl)} EGP
                       </span>
                     </div>
                   )}
@@ -836,14 +836,14 @@ export default function PayrollPage() {
                     <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                       <span>{isRtl ? 'بدل وردية ليلية:' : 'Night Shift Allowance:'}</span>
                       <span className="font-bold font-sans text-purple-600 dark:text-purple-400">
-                        +{payslipData.nightShiftAllowance.toLocaleString()} EGP
+                        +{formatUiNumber(payslipData.nightShiftAllowance, isRtl)} EGP
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between text-xs font-extrabold pt-2 border-t border-slate-200 dark:border-slate-700 text-slate-950 dark:text-white print:text-black">
                     <span>{isRtl ? 'إجمالي الاستحقاقات:' : 'Gross Earnings:'}</span>
                     <span className="font-sans">
-                      {payslipData.grossEarnings.toLocaleString()} EGP
+                      {formatUiNumber(payslipData.grossEarnings, isRtl)} EGP
                     </span>
                   </div>
                 </div>
@@ -857,14 +857,14 @@ export default function PayrollPage() {
                     <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                       <span>{isRtl ? 'السلف المسحوبة:' : 'Advances Deducted:'}</span>
                       <span className="font-bold font-sans">
-                        {payslipData.advances.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.advances, isRtl)} EGP
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                     <span>{isRtl ? 'الجزاءات والخصومات:' : 'Penalties:'}</span>
                     <span className="font-bold font-sans text-rose-600 dark:text-rose-400">
-                      {payslipData.penalties.toLocaleString()} EGP
+                      {formatUiNumber(payslipData.penalties, isRtl)} EGP
                     </span>
                   </div>
                   {/* Absence Deductions */}
@@ -876,7 +876,7 @@ export default function PayrollPage() {
                           : `Unexcused Absence (${payslipData.absentDaysCount || 0} days):`}
                       </span>
                       <span className={`font-bold font-sans ${payslipData.absenceDeductions > 0 ? 'text-rose-600 dark:text-rose-400' : ''}`}>
-                        {payslipData.absenceDeductions > 0 ? `-${payslipData.absenceDeductions.toLocaleString()}` : '0'} EGP
+                        {payslipData.absenceDeductions > 0 ? `-${formatUiNumber(payslipData.absenceDeductions, isRtl)}` : '0'} EGP
                       </span>
                     </div>
                     {payslipData.absentDatesList && payslipData.absentDatesList.length > 0 && (
@@ -896,7 +896,7 @@ export default function PayrollPage() {
                           : `Lateness Deductions (${payslipData.lateDaysCount || 0} days / ${payslipData.totalLateMinutes || 0}m):`}
                       </span>
                       <span className={`font-bold font-sans ${payslipData.latenessDeductions > 0 ? 'text-rose-600 dark:text-rose-400' : ''}`}>
-                        {payslipData.latenessDeductions > 0 ? `-${payslipData.latenessDeductions.toLocaleString()}` : '0'} EGP
+                        {payslipData.latenessDeductions > 0 ? `-${formatUiNumber(payslipData.latenessDeductions, isRtl)}` : '0'} EGP
                       </span>
                     </div>
                     {payslipData.lateDetailsList && payslipData.lateDetailsList.length > 0 && (
@@ -915,7 +915,7 @@ export default function PayrollPage() {
                     <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                       <span>{isRtl ? 'ضريبة كسب العمل:' : 'Income Tax:'}</span>
                       <span className="font-bold font-sans text-rose-600 dark:text-rose-400">
-                        {payslipData.incomeTax.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.incomeTax, isRtl)} EGP
                       </span>
                     </div>
                   )}
@@ -924,13 +924,13 @@ export default function PayrollPage() {
                       <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                         <span>{isRtl ? 'التأمين الاجتماعي:' : 'Social Insurance:'}</span>
                         <span className="font-bold font-sans">
-                          {payslipData.socialInsurance.toLocaleString()} EGP
+                          {formatUiNumber(payslipData.socialInsurance, isRtl)} EGP
                         </span>
                       </div>
                       <div className="flex justify-between text-xs text-slate-800 dark:text-slate-200">
                         <span>{isRtl ? 'التأمين الصحي:' : 'Health Insurance:'}</span>
                         <span className="font-bold font-sans">
-                          {payslipData.healthInsurance.toLocaleString()} EGP
+                          {formatUiNumber(payslipData.healthInsurance, isRtl)} EGP
                         </span>
                       </div>
                     </>
@@ -938,7 +938,7 @@ export default function PayrollPage() {
                   <div className="flex justify-between text-xs font-extrabold pt-2 border-t border-slate-200 dark:border-slate-700 text-slate-950 dark:text-white print:text-black">
                     <span>{isRtl ? 'إجمالي الاستقطاعات:' : 'Total Deductions:'}</span>
                     <span className="font-sans">
-                      {payslipData.totalDeductions.toLocaleString()} EGP
+                      {formatUiNumber(payslipData.totalDeductions, isRtl)} EGP
                     </span>
                   </div>
                 </div>
@@ -950,7 +950,7 @@ export default function PayrollPage() {
                   {isRtl ? 'صافي الراتب المستحق للصرف' : 'Net Take-Home Pay'}
                 </span>
                 <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 print:text-black font-sans">
-                  {payslipData.netPay.toLocaleString()} EGP
+                  {formatUiNumber(payslipData.netPay, isRtl)} EGP
                 </span>
               </div>
 
@@ -976,13 +976,13 @@ export default function PayrollPage() {
                         {isRtl ? 'إجمالي العمولة المتاحة' : 'Total Available Commission'}
                       </span>
                       <span className="text-sm font-black text-amber-900 dark:text-amber-100 font-sans">
-                        {payslipData.commissionTotal.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.commissionTotal, isRtl)} EGP
                       </span>
                       {payslipData.carriedDeferredCommission > 0 && (
                         <span className="text-[10px] text-emerald-700 dark:text-emerald-400 block font-semibold">
                           {isRtl
-                            ? `(تشمل ${payslipData.carriedDeferredCommission.toLocaleString()} ج.م مرحّلة من الشهر السابق)`
-                            : `(includes ${payslipData.carriedDeferredCommission.toLocaleString()} EGP carried over)`}
+                            ? `(تشمل ${formatUiNumber(payslipData.carriedDeferredCommission, isRtl)} ج.م مرحّلة من الشهر السابق)`
+                            : `(includes ${formatUiNumber(payslipData.carriedDeferredCommission, isRtl)} EGP carried over)`}
                         </span>
                       )}
                     </div>
@@ -995,7 +995,7 @@ export default function PayrollPage() {
                         {isRtl ? 'المصروف الآن مع الراتب:' : 'Paid with this salary:'}
                       </span>
                       <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 font-sans">
-                        {payslipData.commissionPaid.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.commissionPaid, isRtl)} EGP
                       </span>
                     </div>
                     <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/50 print:border-black">
@@ -1003,7 +1003,7 @@ export default function PayrollPage() {
                         {isRtl ? 'العمولة المؤجلة للشهر القادم:' : 'Deferred to next cycle:'}
                       </span>
                       <span className="text-sm font-extrabold text-amber-600 dark:text-amber-400 font-sans">
-                        {payslipData.commissionDeferred.toLocaleString()} EGP
+                        {formatUiNumber(payslipData.commissionDeferred, isRtl)} EGP
                       </span>
                     </div>
                   </div>
@@ -1105,8 +1105,8 @@ export default function PayrollPage() {
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                         {payslipData.paymentStatus === 'paid'
                           ? (isRtl
-                              ? `تم توثيق صرف الراتب (${payslipData.netPay.toLocaleString()} ج.م) عبر ${payslipData.paymentMethod} ${payslipData.paidAt ? `بتاريخ ${new Date(payslipData.paidAt).toLocaleDateString('ar-EG')}` : ''}`
-                              : `Recorded paid via ${payslipData.paymentMethod} ${payslipData.paidAt ? `on ${new Date(payslipData.paidAt).toLocaleDateString()}` : ''}`)
+                              ? `تم توثيق صرف الراتب (${formatUiNumber(payslipData.netPay, isRtl)} ج.م) عبر ${payslipData.paymentMethod} ${payslipData.paidAt ? `بتاريخ ${formatUiDate(payslipData.paidAt, true)}` : ''}`
+                              : `Recorded paid via ${payslipData.paymentMethod} ${payslipData.paidAt ? `on ${formatUiDate(payslipData.paidAt, false)}` : ''}`)
                           : (isRtl
                               ? 'اضغط أدناه لتوثيق أن الشركة قامت بتحويل وصرف الراتب للموظف لهذا الشهر.'
                               : 'Click below to confirm that salary has been officially disbursed to employee.')}
@@ -1438,7 +1438,7 @@ export default function PayrollPage() {
                           {a.notes || 'No reason'} ({a.date})
                         </div>
                         <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400 font-sans">
-                          {Number(a.amount ?? 0).toLocaleString()} EGP
+                          {formatUiNumber(a.amount ?? 0, isRtl)} EGP
                         </span>
                       </div>
 
@@ -1505,7 +1505,7 @@ export default function PayrollPage() {
                               Month: {a.month?.substring(0, 7)}
                             </div>
                             <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400 font-sans">
-                              {Number(a.amount ?? 0).toLocaleString()} EGP
+                              {formatUiNumber(a.amount ?? 0, isRtl)} EGP
                             </span>
                           </div>
 

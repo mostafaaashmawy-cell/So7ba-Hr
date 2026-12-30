@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Users, Clock, Calendar, Target, MapPin, Filter, FileText, Printer, ChevronRight, Download } from 'lucide-react';
 import { UserProfile, AttendanceRecord, LeavePermissionRecord, KpiEntryRecord } from '@/lib/types/database';
-import { formatDate, formatTime, calculateWorkingHours, getCairoDateString, getCairoDate } from '@/lib/utils/dateUtils';
+import { formatDate, formatTime, formatUiNumber, calculateWorkingHours, getCairoDateString, getCairoDate } from '@/lib/utils/dateUtils';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { exportToCSV } from '@/lib/utils/csvExport';
 
@@ -98,8 +98,8 @@ export default function TeamOverviewTable({
       const data = filteredAttendance.map((rec) => ({
         Employee: rec.user?.full_name || rec.user_id,
         Date: rec.date,
-        'Check-In': rec.check_in_time ? new Date(rec.check_in_time).toLocaleTimeString() : '',
-        'Check-Out': rec.check_out_time ? new Date(rec.check_out_time).toLocaleTimeString() : '',
+        'Check-In': rec.check_in_time ? formatTime(rec.check_in_time) : '',
+        'Check-Out': rec.check_out_time ? formatTime(rec.check_out_time) : '',
         'Working Hours': calculateWorkingHours(rec.check_in_time, rec.check_out_time, rec.is_missing_checkout),
       }));
       exportToCSV(data, `Attendance_Report_${new Date().toISOString().split('T')[0]}`);
@@ -627,7 +627,7 @@ export default function TeamOverviewTable({
                   <div>
                     <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">{isRtl ? 'الراتب الأساسي:' : 'Basic Salary:'}</span>
                     <span className="text-sm font-bold text-emerald-400 print:text-black font-sans">
-                      {Number(selectedEmpProfile?.basic_salary || 0).toLocaleString()} EGP
+                      {formatUiNumber(Number(selectedEmpProfile?.basic_salary || 0), isRtl)} EGP
                     </span>
                   </div>
                 )}
@@ -685,7 +685,7 @@ export default function TeamOverviewTable({
                       <div key={kpi.unit} className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 print:border-black print:bg-gray-100">
                         <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase block">{kpi.unit}</span>
                         <span className="text-lg font-black text-purple-300 print:text-black font-sans">
-                          {kpi.amount.toLocaleString()}
+                          {formatUiNumber(kpi.amount, isRtl)}
                         </span>
                       </div>
                     ))}

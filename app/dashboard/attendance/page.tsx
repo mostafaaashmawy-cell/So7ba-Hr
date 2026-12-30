@@ -21,6 +21,7 @@ import {
 import { useRouter } from 'next/navigation';
 import {
   calculateWorkingHours,
+  formatUiTime,
   getCairoDateString,
 } from '@/lib/utils/dateUtils';
 import {
@@ -191,8 +192,8 @@ export default function AttendanceMonitorPage() {
       `"${r.user?.id_number || 'N/A'}"`,
       `"${r.user?.department?.name || 'N/A'}"`,
       r.date,
-      r.check_in_time ? new Date(r.check_in_time).toLocaleTimeString() : 'N/A',
-      r.check_out_time ? new Date(r.check_out_time).toLocaleTimeString() : 'In Progress',
+      r.check_in_time ? formatUiTime(r.check_in_time, isRtl) : 'N/A',
+      r.check_out_time ? formatUiTime(r.check_out_time, isRtl) : 'In Progress',
       calculateWorkingHours(r.check_in_time || '', r.check_out_time, r.is_missing_checkout),
       r.user?.is_remote ? 'Remote' : 'Office',
     ]);
@@ -424,7 +425,7 @@ export default function AttendanceMonitorPage() {
                           <div className="flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-emerald-500" />
                             <span>
-                              {new Date(r.check_in_time).toLocaleTimeString(isRtl ? 'ar-EG' : 'en-US', {
+                              {formatUiTime(r.check_in_time, isRtl, {
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}
@@ -473,7 +474,7 @@ export default function AttendanceMonitorPage() {
                             <div className="flex items-center gap-1.5">
                               <span className={`w-2 h-2 rounded-full ${r.is_missing_checkout ? 'bg-amber-500' : 'bg-blue-500'}`} />
                               <span>
-                                {new Date(r.check_out_time).toLocaleTimeString(isRtl ? 'ar-EG' : 'en-US', {
+                                {formatUiTime(r.check_out_time, isRtl, {
                                   hour: '2-digit',
                                   minute: '2-digit',
                                 })}

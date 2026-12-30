@@ -3,6 +3,7 @@
 import React from 'react';
 import { ArrowUpRight, Users, Banknote } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 
 interface StatCardsProps {
   totalEmployees: number;
@@ -71,7 +72,7 @@ export default function StatCards({
             {isRtl ? 'إجمالي الموظفين' : 'Total Employees'}
           </span>
           <div className="text-2xl sm:text-3xl text-slate-950 dark:text-white font-extrabold tracking-tight font-sans">
-            {totalEmployees.toLocaleString()}
+            {formatUiNumber(totalEmployees, isRtl)}
           </div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -90,7 +91,7 @@ export default function StatCards({
             {isRtl ? 'الحاضرون بالعمل اليوم' : 'Active On Duty Today'}
           </span>
           <div className="text-2xl sm:text-3xl text-slate-950 dark:text-white font-extrabold tracking-tight font-sans">
-            {activeToday.toLocaleString()}
+            {formatUiNumber(activeToday, isRtl)}
           </div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-teal-600 dark:text-teal-400">
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -125,7 +126,7 @@ export default function StatCards({
             {isRtl ? 'إجمالي الرواتب التقديري' : 'Estimated Payroll'}
           </span>
           <div className="text-2xl sm:text-3xl text-slate-950 dark:text-white font-extrabold tracking-tight font-sans">
-            {totalPayrollEgp.toLocaleString()}
+            {formatUiNumber(totalPayrollEgp, isRtl)}
             <span className="text-xs font-bold text-slate-400 ms-1">EGP</span>
           </div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">

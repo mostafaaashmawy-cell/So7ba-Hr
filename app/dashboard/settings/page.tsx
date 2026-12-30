@@ -45,6 +45,7 @@ import {
 import TimeRangeText from '@/components/common/TimeRangeText';
 import { isAdminReviewableSwapStatus, swapStatusLabel } from '@/lib/utils/shiftSwapWorkflow';
 import { extractRpcErrorMessage } from '@/lib/utils/rpcError';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 
 const DAYS_OF_WEEK = [
   { key: 'Sunday', label: 'Sunday / الأحد' },
@@ -1444,7 +1445,7 @@ export default function SettingsHubPage() {
                       <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-[10px] font-bold">
                         {Number(shift.night_shift_allowance || 0) > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-950/40 dark:text-purple-300">
-                            🌙 +{Number(shift.night_shift_allowance).toLocaleString()} EGP
+                            🌙 +{formatUiNumber(Number(shift.night_shift_allowance), isRtl)} EGP
                           </span>
                         )}
                         {shift.is_split && (

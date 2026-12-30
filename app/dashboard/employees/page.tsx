@@ -56,6 +56,7 @@ import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
 import ExpiryAlertsPanel from '@/components/admin/ExpiryAlertsPanel';
 import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
 import { collectTenantExpiries } from '@/lib/utils/expiryAlerts';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 import { isPlanFeatureAllowed } from '@/lib/planGating';
 import { useTenantSettings } from '@/lib/context/SettingsContext';
 
@@ -1200,7 +1201,7 @@ export default function EmployeeDirectoryPage() {
                         <div className="flex flex-col gap-0.5">
                           {isSuperAdmin ? (
                             <span className="font-bold text-emerald-600 dark:text-emerald-400 font-sans">
-                              {Number(u.basic_salary ?? 0).toLocaleString()} EGP
+                              {formatUiNumber(Number(u.basic_salary ?? 0), isRtl)} EGP
                             </span>
                           ) : (
                             <span className="text-[10px] font-bold text-slate-400 font-mono">

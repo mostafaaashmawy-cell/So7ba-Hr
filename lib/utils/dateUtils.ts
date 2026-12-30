@@ -1,33 +1,136 @@
 import { parseISO, differenceInMinutes } from 'date-fns';
 
+export interface CairoDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+function readPart(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): number {
+  return Number(parts.find((part) => part.type === type)?.value || 0);
+}
+
 /**
- * Returns a Date object representing the time in Africa/Cairo timezone.
+ * Wall-clock parts in Africa/Cairo. Independent of the runtime timezone.
+ */
+export function getCairoDateParts(dateInput: Date | string = new Date()): CairoDateParts {
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d);
+
+  return {
+    year: readPart(parts, 'year'),
+    month: readPart(parts, 'month'),
+    day: readPart(parts, 'day'),
+    hour: readPart(parts, 'hour'),
+    minute: readPart(parts, 'minute'),
+    second: readPart(parts, 'second'),
+  };
+}
+
+/**
+ * Returns a Date whose local getters match Africa/Cairo wall-clock values.
+ * Callers should use getFullYear/getMonth/getDate/getHours, not toISOString().
  */
 export function getCairoDate(dateInput: Date | string = new Date()): Date {
-  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-  const cairoString = d.toLocaleString('en-US', { timeZone: 'Africa/Cairo' });
-  return new Date(cairoString);
+  const parts = getCairoDateParts(dateInput);
+  return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
 }
 
 /**
  * Returns current Cairo date as 'YYYY-MM-DD'
  */
 export function getCairoDateString(dateInput: Date | string = new Date()): string {
-  const d = getCairoDate(dateInput);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const parts = getCairoDateParts(dateInput);
+  const month = String(parts.month).padStart(2, '0');
+  const day = String(parts.day).padStart(2, '0');
+  return `${parts.year}-${month}-${day}`;
 }
 
 /**
  * Returns current Cairo time as 'HH:mm'
  */
 export function getCairoTimeString(dateInput: Date | string = new Date()): string {
-  const d = getCairoDate(dateInput);
-  const hours = String(d.getHours()).padStart(2, '0');
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
+  const parts = getCairoDateParts(dateInput);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
+}
+
+export function uiLocale(isRtl: boolean): 'ar-EG' | 'en-US' {
+  return isRtl ? 'ar-EG' : 'en-US';
+}
+
+/** Locale-stable number formatting for SSR + hydration. */
+export function formatUiNumber(value: number, isRtl: boolean): string {
+  return Number(value || 0).toLocaleString(uiLocale(isRtl));
+}
+
+/** Date formatting that stays stable across server UTC and client Africa/Cairo. */
+export function formatUiDate(
+  value: Date | string,
+  isRtl: boolean,
+  options: Intl.DateTimeFormatOptions = {}
+): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  return d.toLocaleDateString(uiLocale(isRtl), {
+    timeZone: 'Africa/Cairo',
+    ...options,
+  });
+}
+
+export function formatUiDateTime(
+  value: Date | string,
+  isRtl: boolean,
+  options: Intl.DateTimeFormatOptions = {}
+): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  return d.toLocaleString(uiLocale(isRtl), {
+    timeZone: 'Africa/Cairo',
+    ...options,
+  });
+}
+
+export function formatUiTime(
+  value: Date | string,
+  isRtl: boolean,
+  options: Intl.DateTimeFormatOptions = {
+    hour: '2-digit',
+    minute: '2-digit',
+  }
+): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  return d.toLocaleTimeString(uiLocale(isRtl), {
+    timeZone: 'Africa/Cairo',
+    ...options,
+  });
+}
+
+/** Navbar clock: hours and minutes only, Africa/Cairo, language-aware. */
+export function formatCairoClockTime(value: Date | string, isRtl: boolean): string {
+  return formatUiTime(value, isRtl, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export function formatCairoClockDate(value: Date | string, isRtl: boolean): string {
+  return formatUiDate(value, isRtl, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 /**

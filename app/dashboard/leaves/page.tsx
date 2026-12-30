@@ -25,6 +25,7 @@ import { useRouter } from 'next/navigation';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { leaveRangeBounds } from '@/lib/utils/leaveWorkdays';
 import { remainingLeaveDays, type LeaveBalanceType } from '@/lib/utils/leaveBalances';
+import { formatUiDateTime } from '@/lib/utils/dateUtils';
 
 interface LeaveWithUser extends LeavePermissionRecord {
   user?: UserProfile & { department?: { name?: string } };
@@ -682,7 +683,7 @@ export default function LeaveApprovalsPage() {
                             {step.reviewer_name || (isRtl ? 'المشرف' : 'Reviewer')}
                           </span>
                           <span className="text-[10px] text-slate-400 font-sans">
-                            {step.timestamp ? new Date(step.timestamp).toLocaleString(isRtl ? 'ar-EG' : 'en-US') : ''}
+                            {step.timestamp ? formatUiDateTime(step.timestamp, isRtl) : ''}
                           </span>
                         </div>
                         <p className="text-slate-600 dark:text-slate-300 text-xs">

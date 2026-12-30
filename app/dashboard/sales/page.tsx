@@ -15,7 +15,7 @@ import {
   Trash,
 } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
-import { getCairoDateString } from '@/lib/utils/dateUtils';
+import { formatUiNumber, getCairoDateString } from '@/lib/utils/dateUtils';
 
 interface SalesLog {
   id: string;
@@ -242,7 +242,7 @@ export default function SalesCommissionsPage() {
                 Total Approved
               </span>
               <span className="text-base font-extrabold text-slate-900 dark:text-slate-100 font-sans">
-                {totalApproved.toLocaleString()} EGP
+                {formatUiNumber(totalApproved, isRtl)} EGP
               </span>
             </div>
           </div>
@@ -370,7 +370,7 @@ export default function SalesCommissionsPage() {
                         {item.user?.full_name || 'Employee'}
                       </td>
                       <td className="py-3.5 font-bold font-sans text-emerald-600 dark:text-emerald-400">
-                        {Number(item.amount).toLocaleString()} EGP
+                        {formatUiNumber(Number(item.amount), isRtl)} EGP
                       </td>
                       <td className="py-3.5 text-slate-500 font-sans">{item.date}</td>
                       <td className="py-3.5 text-center">

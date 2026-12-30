@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { TenantSettings, AdvanceRecord } from '@/lib/types/database';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { employeeAdvanceCapMessage } from '@/lib/utils/rpcError';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 
 interface AdvanceRequestModalProps {
   userId: string;
@@ -81,8 +82,8 @@ export default function AdvanceRequestModal({
     if (remainingAllowed <= 0) {
       setMsg({
         text: isRtl
-          ? `لقد استنفدت الحد الأقصى للسلف لهذا الشهر (${maxAllowed.toLocaleString()} ج.م)!`
-          : `You have exhausted the maximum advance limit for this month (${maxAllowed.toLocaleString()} EGP)!`,
+          ? `لقد استنفدت الحد الأقصى للسلف لهذا الشهر (${formatUiNumber(maxAllowed, isRtl)} ج.م)!`
+          : `You have exhausted the maximum advance limit for this month (${formatUiNumber(maxAllowed, isRtl)} EGP)!`,
         error: true,
       });
       return;
@@ -118,8 +119,8 @@ export default function AdvanceRequestModal({
           const remainingTenant = Math.max(0, tenantBudget - totalTenantSum);
           throw new Error(
             isRtl
-              ? `عذراً، تم استهلاك ميزانية سلف الشركة الشهرية المعتمدة (${tenantBudget.toLocaleString()} ج.م). الرصيد المتاح للشركة: ${remainingTenant.toLocaleString()} ج.م`
-              : `Company monthly advance budget limit (${tenantBudget.toLocaleString()} EGP) reached. Remaining available: ${remainingTenant.toLocaleString()} EGP`
+              ? `عذراً، تم استهلاك ميزانية سلف الشركة الشهرية المعتمدة (${formatUiNumber(tenantBudget, isRtl)} ج.م). الرصيد المتاح للشركة: ${formatUiNumber(remainingTenant, isRtl)} ج.م`
+              : `Company monthly advance budget limit (${formatUiNumber(tenantBudget, isRtl)} EGP) reached. Remaining available: ${formatUiNumber(remainingTenant, isRtl)} EGP`
           );
         }
       }
@@ -167,8 +168,8 @@ export default function AdvanceRequestModal({
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isRtl
-                  ? `الحد الأقصى ${maxPct}% من الأساسي (${maxAllowed.toLocaleString()} ج.م)`
-                  : `Up to ${maxPct}% of basic salary (${maxAllowed.toLocaleString()} EGP)`}
+                  ? `الحد الأقصى ${maxPct}% من الأساسي (${formatUiNumber(maxAllowed, isRtl)} ج.م)`
+                  : `Up to ${maxPct}% of basic salary (${formatUiNumber(maxAllowed, isRtl)} EGP)`}
               </p>
             </div>
           </div>
@@ -260,10 +261,10 @@ export default function AdvanceRequestModal({
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] text-slate-500 font-sans">
                       {isRtl ? 'المتاح: ' : 'Remaining: '}
-                      <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{remainingAllowed.toLocaleString()} EGP</strong>
+                      <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{formatUiNumber(remainingAllowed, isRtl)} EGP</strong>
                     </span>
                     <span className="text-[10px] text-slate-400 font-sans">
-                      ({isRtl ? 'الحد: ' : 'Cap: '}{maxAllowed.toLocaleString()} EGP)
+                      ({isRtl ? 'الحد: ' : 'Cap: '}{formatUiNumber(maxAllowed, isRtl)} EGP)
                     </span>
                   </div>
                 </div>
@@ -339,7 +340,7 @@ export default function AdvanceRequestModal({
                   >
                     <div>
                       <div className="font-extrabold text-slate-950 dark:text-white font-sans">
-                        {Number(item.amount).toLocaleString()} EGP
+                        {formatUiNumber(item.amount, isRtl)} EGP
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-sans">
                         {item.month?.substring(0, 7)}
