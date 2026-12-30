@@ -115,6 +115,24 @@ export function formatUiTime(
   });
 }
 
+/** Navbar clock: hours and minutes only, Africa/Cairo, language-aware. */
+export function formatCairoClockTime(value: Date | string, isRtl: boolean): string {
+  return formatUiTime(value, isRtl, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export function formatCairoClockDate(value: Date | string, isRtl: boolean): string {
+  return formatUiDate(value, isRtl, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 /**
  * Returns the payroll month string (YYYY-MM-01) for any given date based on 25th cutoff.
  * Rule: 26th of Month M-1 to 25th of Month M => Payroll Month M

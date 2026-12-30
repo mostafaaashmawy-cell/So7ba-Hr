@@ -24,6 +24,7 @@ import {
 } from '../lib/planGating.ts';
 import { computeOnboardingChecklist } from '../lib/utils/onboardingChecklist.ts';
 import {
+  formatCairoClockTime,
   formatUiDate,
   formatUiNumber,
   formatUiTime,
@@ -199,6 +200,12 @@ runCase('UI formatters pin locale and Africa/Cairo timezone', () => {
   assert.equal(formatUiNumber(12500, false), '12,500');
   assert.equal(formatUiDate(instant, false), '12/16/2026');
   assert.match(formatUiTime(instant, false), /12:30/);
+});
+
+runCase('Cairo navbar clock shows hours and minutes without seconds', () => {
+  const instant = new Date('2026-12-30T23:24:00.000Z');
+  assert.equal(formatCairoClockTime(instant, true), '٠١:٢٤ ص');
+  assert.equal(formatCairoClockTime(instant, false), '01:24 AM');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
