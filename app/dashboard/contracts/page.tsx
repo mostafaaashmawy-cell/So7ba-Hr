@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { UserProfile } from '@/lib/types/database';
 import { FileText, Save, Download, RefreshCw, AlertCircle, CheckCircle2, FileEdit } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { formatUiDate, formatUiNumber } from '@/lib/utils/dateUtils';
 import { useRouter } from 'next/navigation';
 import HumAiLogo from '@/components/common/HumAiLogo';
 
@@ -178,7 +179,7 @@ For the Company                         Employee Signature`;
     if (!emp) return;
 
     let text = templateBody;
-    const today = new Date().toLocaleDateString();
+    const today = formatUiDate(new Date(), isRtl);
 
     text = text.replace(/{{Employee_Name}}/g, emp.full_name || 'N/A');
     text = text.replace(/{{National_ID}}/g, emp.id_number || 'N/A');
@@ -186,13 +187,13 @@ For the Company                         Employee Signature`;
     text = text.replace(/{{Mobile}}/g, emp.mobile || 'N/A');
     text = text.replace(/{{Address}}/g, emp.address || 'N/A');
     text = text.replace(/{{Job_Title}}/g, emp.job_title || 'N/A');
-    text = text.replace(/{{Basic_Salary}}/g, Number(emp.basic_salary ?? 0).toLocaleString() + ' EGP');
+    text = text.replace(/{{Basic_Salary}}/g, formatUiNumber(Number(emp.basic_salary ?? 0), isRtl) + ' EGP');
     text = text.replace(/{{Department_Name}}/g, ((emp as unknown) as { department?: { name?: string } }).department?.name || 'N/A');
     text = text.replace(/{{Payment_Method}}/g, emp.payment_method || 'Bank Transfer');
     text = text.replace(/{{Contract_Type}}/g, emp.contract_type || 'Full-Time');
     text = text.replace(/{{Probation_Period}}/g, String(emp.probation_period ?? 3));
     text = text.replace(/{{Contract_End_Date}}/g, emp.contract_end_date || 'Undetermined');
-    text = text.replace(/{{Start_Date}}/g, emp.created_at ? new Date(emp.created_at).toLocaleDateString() : today);
+    text = text.replace(/{{Start_Date}}/g, emp.created_at ? formatUiDate(emp.created_at, isRtl) : today);
     text = text.replace(/{{Current_Date}}/g, today);
     
     // Find manager name if assigned
@@ -250,7 +251,7 @@ For the Company                         Employee Signature`;
                 <p className="text-[10px] text-gray-700 mt-1 font-semibold">Official Employment Documentation</p>
               </div>
               <div className="text-end text-xs text-slate-600 dark:text-slate-300 font-sans">
-                <span>Date: {new Date().toLocaleDateString()}</span>
+                <span>Date: {formatUiDate(new Date(), isRtl)}</span>
               </div>
             </div>
 

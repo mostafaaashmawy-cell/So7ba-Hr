@@ -27,6 +27,7 @@ import ExpiryAlertsPanel from '@/components/admin/ExpiryAlertsPanel';
 import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
 import { collectTenantExpiries } from '@/lib/utils/expiryAlerts';
 import { isPlanFeatureAllowed } from '@/lib/planGating';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 import {
   Wand2,
   DollarSign,
@@ -280,11 +281,11 @@ export default async function SuperAdminDashboardPage() {
               </span>
               <div className="flex items-baseline gap-2">
                 <span className="text-lg font-extrabold text-slate-950 dark:text-white font-sans">
-                  {totalAdvancesMTD.toLocaleString()} {isRtl ? 'ج.م' : 'EGP'}
+                  {formatUiNumber(totalAdvancesMTD, isRtl)} {isRtl ? 'ج.م' : 'EGP'}
                 </span>
                 {tenantAdvanceBudget > 0 && (
                   <span className="text-xs font-semibold text-slate-400 font-sans">
-                    / {tenantAdvanceBudget.toLocaleString()} {isRtl ? 'ج.م ميزانية' : 'EGP Budget'} ({Math.min(100, Math.round((totalAdvancesMTD / tenantAdvanceBudget) * 100))}%)
+                    / {formatUiNumber(tenantAdvanceBudget, isRtl)} {isRtl ? 'ج.م ميزانية' : 'EGP Budget'} ({Math.min(100, Math.round((totalAdvancesMTD / tenantAdvanceBudget) * 100))}%)
                   </span>
                 )}
               </div>

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calendar, CheckCircle, AlertCircle, Plus, Sparkles } from 'lucide-react';
 import { LeavePermissionRecord } from '@/lib/types/database';
-import { formatDate, getCairoDate, getCairoDateString } from '@/lib/utils/dateUtils';
+import { formatDate, getCairoDateString } from '@/lib/utils/dateUtils';
 import { createClient } from '@/lib/supabase/client';
 import { listTenantDirectory } from '@/lib/supabase/tenantDirectory';
 import { useLanguage } from '@/lib/context/LanguageContext';
@@ -100,7 +100,7 @@ export default function LeavePermissionForm({
   const remainingCasual = remainingLeaveDays({ profile, records, leaveType: 'casual' });
   const remainingSick = remainingLeaveDays({ profile, records, leaveType: 'sick' });
 
-  const currentMonthStr = getCairoDate().toISOString().slice(0, 7);
+  const currentMonthStr = getCairoDateString().slice(0, 7);
   const permissionsCount = records.filter(
     (r) =>
       r.type === 'permission' &&

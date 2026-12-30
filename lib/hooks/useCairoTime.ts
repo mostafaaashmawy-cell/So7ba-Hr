@@ -7,16 +7,38 @@ interface CairoTimeState {
   dateStr: string;
   isSynced: boolean;
   rawDate: Date;
+  isReady: boolean;
 }
+
+const PLACEHOLDER_TIME = '--:--:--';
+const PLACEHOLDER_DATE = '—';
+
+const cairoTimeFormatter = new Intl.DateTimeFormat('ar-EG', {
+  timeZone: 'Africa/Cairo',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: true,
+});
+
+const cairoDateFormatter = new Intl.DateTimeFormat('ar-EG', {
+  timeZone: 'Africa/Cairo',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
 
 export function useCairoTime(): CairoTimeState {
   // Offset in milliseconds between client performance clock and server Cairo epoch
   const [offsetMs, setOffsetMs] = useState<number | null>(null);
-  const [now, setNow] = useState<Date>(new Date());
+  // Keep SSR and the first client render identical. Live clock values start after mount.
+  const [now, setNow] = useState<Date | null>(null);
   const [isSynced, setIsSynced] = useState<boolean>(false);
 
   useEffect(() => {
     let isMounted = true;
+    setNow(new Date());
 
     const syncWithServer = async () => {
       try {
@@ -57,37 +79,23 @@ export function useCairoTime(): CairoTimeState {
 
   useEffect(() => {
     const timer = setInterval(() => {
-      if (offsetMs !== null) {
-        setNow(new Date(performance.now() + offsetMs));
-      } else {
-        setNow(new Date());
-      }
+      setNow((prev) => {
+        if (!prev) return prev;
+        if (offsetMs !== null) {
+          return new Date(performance.now() + offsetMs);
+        }
+        return new Date();
+      });
     }, 1000);
 
     return () => clearInterval(timer);
   }, [offsetMs]);
 
-  // Format into Cairo time strings
-  const cairoTimeFormatter = new Intl.DateTimeFormat('ar-EG', {
-    timeZone: 'Africa/Cairo',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
-
-  const cairoDateFormatter = new Intl.DateTimeFormat('ar-EG', {
-    timeZone: 'Africa/Cairo',
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-
   return {
-    timeStr: cairoTimeFormatter.format(now),
-    dateStr: cairoDateFormatter.format(now),
+    timeStr: now ? cairoTimeFormatter.format(now) : PLACEHOLDER_TIME,
+    dateStr: now ? cairoDateFormatter.format(now) : PLACEHOLDER_DATE,
     isSynced,
-    rawDate: now,
+    rawDate: now ?? new Date(0),
+    isReady: now !== null,
   };
 }

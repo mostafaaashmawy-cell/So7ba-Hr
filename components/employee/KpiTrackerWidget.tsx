@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Target, Plus, CheckCircle2, AlertCircle } from 'lucide-react';
 import { KpiEntryRecord } from '@/lib/types/database';
-import { formatDate, getCairoDateString } from '@/lib/utils/dateUtils';
+import { formatDate, formatUiNumber, getCairoDateString } from '@/lib/utils/dateUtils';
 import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 
@@ -162,7 +162,7 @@ export default function KpiTrackerWidget({
         <div className="text-end">
           <span className="text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-wider block">{t('totalLogged')}</span>
           <span className="text-xl font-extrabold text-purple-400">
-            {totalAchieved.toLocaleString()}{' '}
+            {formatUiNumber(totalAchieved, isRtl)}{' '}
             <span className="text-xs font-normal text-slate-500 dark:text-slate-400">{selectedUnit}</span>
           </span>
         </div>

@@ -11,6 +11,7 @@ import {
 import { exportToCSV } from '@/lib/utils/csvExport';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { AlertCircle, CheckCircle2, Download, RefreshCw } from 'lucide-react';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 
 interface BulkPayrollRunProps {
   tenantId: string;
@@ -302,16 +303,16 @@ export default function BulkPayrollRun({
                 {rows.map((row) => (
                   <tr key={row.employeeId}>
                     <td className="py-2.5 px-3 font-bold">{row.employeeName}</td>
-                    <td className="py-2.5 px-3 font-sans">{row.basicSalary.toLocaleString()}</td>
+                    <td className="py-2.5 px-3 font-sans">{formatUiNumber(row.basicSalary, isRtl)}</td>
                     <td className="py-2.5 px-3 font-sans">
-                      {(row.bonuses + row.overtime + row.nightShiftAllowance + row.commissionPaid).toLocaleString()}
+                      {formatUiNumber(row.bonuses + row.overtime + row.nightShiftAllowance + row.commissionPaid, isRtl)}
                     </td>
-                    <td className="py-2.5 px-3 font-sans">{(row.bonuses - row.penalties).toLocaleString()}</td>
+                    <td className="py-2.5 px-3 font-sans">{formatUiNumber(row.bonuses - row.penalties, isRtl)}</td>
                     <td className="py-2.5 px-3 font-sans">
-                      {(row.latenessDeductions + row.absenceDeductions).toLocaleString()}
+                      {formatUiNumber(row.latenessDeductions + row.absenceDeductions, isRtl)}
                     </td>
-                    <td className="py-2.5 px-3 font-sans">{row.advances.toLocaleString()}</td>
-                    <td className="py-2.5 px-3 font-sans font-extrabold">{row.netPay.toLocaleString()}</td>
+                    <td className="py-2.5 px-3 font-sans">{formatUiNumber(row.advances, isRtl)}</td>
+                    <td className="py-2.5 px-3 font-sans font-extrabold">{formatUiNumber(row.netPay, isRtl)}</td>
                     <td className="py-2.5 px-3">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -330,12 +331,12 @@ export default function BulkPayrollRun({
                 ))}
                 <tr className="bg-slate-50 dark:bg-slate-800/50 font-extrabold">
                   <td className="py-2.5 px-3">{isRtl ? 'الإجمالي' : 'Totals'}</td>
-                  <td className="py-2.5 px-3 font-sans">{totals.basic.toLocaleString()}</td>
-                  <td className="py-2.5 px-3 font-sans">{totals.allowances.toLocaleString()}</td>
-                  <td className="py-2.5 px-3 font-sans">{totals.adjustments.toLocaleString()}</td>
-                  <td className="py-2.5 px-3 font-sans">{totals.deductions.toLocaleString()}</td>
-                  <td className="py-2.5 px-3 font-sans">{totals.advances.toLocaleString()}</td>
-                  <td className="py-2.5 px-3 font-sans">{totals.net.toLocaleString()}</td>
+                  <td className="py-2.5 px-3 font-sans">{formatUiNumber(totals.basic, isRtl)}</td>
+                  <td className="py-2.5 px-3 font-sans">{formatUiNumber(totals.allowances, isRtl)}</td>
+                  <td className="py-2.5 px-3 font-sans">{formatUiNumber(totals.adjustments, isRtl)}</td>
+                  <td className="py-2.5 px-3 font-sans">{formatUiNumber(totals.deductions, isRtl)}</td>
+                  <td className="py-2.5 px-3 font-sans">{formatUiNumber(totals.advances, isRtl)}</td>
+                  <td className="py-2.5 px-3 font-sans">{formatUiNumber(totals.net, isRtl)}</td>
                   <td className="py-2.5 px-3">{rows.length}</td>
                 </tr>
               </tbody>

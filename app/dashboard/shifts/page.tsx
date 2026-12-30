@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import TimeRangeText from '@/components/common/TimeRangeText';
-import { getCairoDateString } from '@/lib/utils/dateUtils';
+import { formatUiNumber, getCairoDateString } from '@/lib/utils/dateUtils';
 import {
   assignmentKey,
   resolveEffectiveShift,
@@ -657,7 +657,7 @@ export default function ShiftsManagementPage() {
                   <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold">
                     {Number(shift.night_shift_allowance || 0) > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-950/40 dark:text-purple-300">
-                        🌙 +{Number(shift.night_shift_allowance).toLocaleString()} EGP
+                        🌙 +{formatUiNumber(Number(shift.night_shift_allowance), isRtl)} EGP
                       </span>
                     )}
                     {shift.is_split && (

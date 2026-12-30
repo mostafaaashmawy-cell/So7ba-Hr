@@ -23,6 +23,14 @@ import {
   requiredPlanForFeature,
 } from '../lib/planGating.ts';
 import { computeOnboardingChecklist } from '../lib/utils/onboardingChecklist.ts';
+import {
+  formatUiDate,
+  formatUiNumber,
+  formatUiTime,
+  getCairoDateParts,
+  getCairoDateString,
+  getCairoTimeString,
+} from '../lib/utils/dateUtils.ts';
 
 let passed = 0;
 let failed = 0;
@@ -170,6 +178,27 @@ runCase('onboarding checklist reads real tenant signals and stays practical', ()
   });
   assert.equal(complete.completedCount, 5);
   assert.equal(complete.allComplete, true);
+});
+
+runCase('Cairo helpers stay stable across the UTC/Cairo midnight boundary', () => {
+  const instant = new Date('2026-12-30T22:30:00.000Z'); // 00:30 Cairo on 31 Dec
+  assert.equal(getCairoDateString(instant), '2026-12-31');
+  assert.equal(getCairoTimeString(instant), '00:30');
+  assert.deepEqual(getCairoDateParts(instant), {
+    year: 2026,
+    month: 12,
+    day: 31,
+    hour: 0,
+    minute: 30,
+    second: 0,
+  });
+});
+
+runCase('UI formatters pin locale and Africa/Cairo timezone', () => {
+  const instant = new Date('2026-12-15T22:30:00.000Z');
+  assert.equal(formatUiNumber(12500, false), '12,500');
+  assert.equal(formatUiDate(instant, false), '12/16/2026');
+  assert.match(formatUiTime(instant, false), /12:30/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

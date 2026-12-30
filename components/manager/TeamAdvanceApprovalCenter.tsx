@@ -18,6 +18,7 @@ import { AdvanceRecord, TenantSettings, UserProfile } from '@/lib/types/database
 import { createClient } from '@/lib/supabase/client';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { evaluateAdvanceOverrideWarnings } from '@/lib/utils/advanceApprovalCheck';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 import { formatAdvanceReviewError } from '@/lib/utils/rpcError';
 
 interface TeamAdvanceApprovalCenterProps {
@@ -340,7 +341,7 @@ export default function TeamAdvanceApprovalCenter({
                     </td>
 
                     <td className="py-3.5 px-4 font-extrabold text-slate-950 dark:text-white tabular-nums whitespace-nowrap">
-                      {Number(adv.amount || 0).toLocaleString()} {t('egpCurrency')}
+                      {formatUiNumber(Number(adv.amount || 0), isRtl)} {t('egpCurrency')}
                     </td>
 
                     <td className="py-3.5 px-4 font-semibold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">

@@ -32,6 +32,7 @@ import HumAiLogo from '@/components/common/HumAiLogo';
 import CairoClockBadge from '@/components/common/CairoClockBadge';
 import PwaInstallButton from '@/components/common/PwaInstallButton';
 import { MOBILE_NAV_BY_ROLE } from '@/lib/config/navConfig';
+import { formatUiDate } from '@/lib/utils/dateUtils';
 
 interface NavbarProps {
   user: UserProfile | null;
@@ -368,7 +369,7 @@ export default function Navbar({ user, activeRoleView }: NavbarProps) {
                             <span className="group-hover:text-emerald-600 transition-colors font-extrabold">{n.title}</span>
                             <div className="flex items-center gap-1.5">
                               <span className="text-[9px] font-sans" style={{ color: 'var(--text-muted)' }}>
-                                {new Date(n.created_at).toLocaleDateString()}
+                                {formatUiDate(n.created_at, isRtl)}
                               </span>
                               <span className="text-xs text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {isRtl ? '←' : '→'}

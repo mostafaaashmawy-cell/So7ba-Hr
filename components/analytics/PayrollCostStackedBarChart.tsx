@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { DollarSign } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { formatUiNumber } from '@/lib/utils/dateUtils';
 
 export interface DepartmentPayrollCostItem {
   department: string;
@@ -63,7 +64,7 @@ export default function PayrollCostStackedBarChart({
           <div className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-right">
             <span className="text-[10px] text-slate-400 font-bold block">Total Monthly Outlay</span>
             <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-sans">
-              {totalPayrollExpenditure.toLocaleString()} EGP
+              {formatUiNumber(totalPayrollExpenditure, isRtl)} EGP
             </span>
           </div>
         </div>
@@ -112,23 +113,23 @@ export default function PayrollCostStackedBarChart({
                         <span className="flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-emerald-500" /> Basic Salaries:
                         </span>
-                        <span className="font-bold">{item.basicSalaries.toLocaleString()} EGP</span>
+                        <span className="font-bold">{formatUiNumber(item.basicSalaries, isRtl)} EGP</span>
                       </div>
                       <div className="flex justify-between gap-4 text-slate-300">
                         <span className="flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-teal-500" /> Commissions & Bonus:
                         </span>
-                        <span className="font-bold">{item.commissionsBonuses.toLocaleString()} EGP</span>
+                        <span className="font-bold">{formatUiNumber(item.commissionsBonuses, isRtl)} EGP</span>
                       </div>
                       <div className="flex justify-between gap-4 text-slate-300">
                         <span className="flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-slate-600 dark:bg-slate-400" /> Insurances & Overtime:
                         </span>
-                        <span className="font-bold">{item.insurancesOvertime.toLocaleString()} EGP</span>
+                        <span className="font-bold">{formatUiNumber(item.insurancesOvertime, isRtl)} EGP</span>
                       </div>
                       <div className="flex justify-between gap-4 pt-1.5 border-t border-slate-700 text-white font-extrabold">
                         <span>Total Department Cost:</span>
-                        <span className="text-emerald-400">{item.totalCost.toLocaleString()} EGP</span>
+                        <span className="text-emerald-400">{formatUiNumber(item.totalCost, isRtl)} EGP</span>
                       </div>
                     </div>
                   );

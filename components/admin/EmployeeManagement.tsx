@@ -32,6 +32,7 @@ import { exportToCSV } from '@/lib/utils/csvExport';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { formatAuditSummary } from '@/lib/utils/auditDiffFormatter';
 import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
+import { formatUiDateTime, formatUiNumber } from '@/lib/utils/dateUtils';
 
 interface EmployeeManagementProps {
   initialUsers: UserProfile[];
@@ -773,7 +774,7 @@ export default function EmployeeManagement({
 
                       <td className="py-3.5 px-4">
                         <span className="font-extrabold text-slate-950 dark:text-white font-sans block">
-                          {Number(u.basic_salary).toLocaleString()} EGP
+                          {formatUiNumber(Number(u.basic_salary), isRtl)} EGP
                         </span>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400">{u.mobile || 'No Phone'}</span>
                       </td>
@@ -864,7 +865,7 @@ export default function EmployeeManagement({
                   filteredAuditLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 dark:border-slate-800/60 border-b last:border-none transition-colors">
                       <td className="py-3.5 px-4 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                        {log.created_at ? new Date(log.created_at).toLocaleString() : 'Recent'}
+                        {log.created_at ? formatUiDateTime(log.created_at, isRtl) : 'Recent'}
                       </td>
                       <td className="py-3.5 px-4 font-bold text-slate-950 dark:text-white">
                         {log.actor?.full_name || 'System Admin'}
