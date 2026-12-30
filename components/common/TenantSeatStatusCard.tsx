@@ -8,6 +8,8 @@ import {
   PlanTier,
   evaluateSubscriptionStanding,
   getExtraSeatPriceSummary,
+  getPlanDifferentiatorsCopy,
+  getPlanInclusionSummary,
   getPlanTierLabel,
   isPlanTier,
 } from '@/lib/plans';
@@ -194,6 +196,9 @@ export default function TenantSeatStatusCard({
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {getPlanInclusionSummary(status.planTier, isRtl)}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
               {getExtraSeatPriceSummary(isRtl)}
             </p>
           </div>
@@ -253,9 +258,7 @@ export default function TenantSeatStatusCard({
         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            {isRtl
-              ? 'جميع وحدات الموارد البشرية مفعّلة بالكامل على باقتك.'
-              : 'Full HR module suite active on your plan.'}
+            {getPlanDifferentiatorsCopy(isRtl)}
           </span>
           {status.subscriptionExpiresAt && (
             <span className="font-mono tabular-nums flex items-center gap-1">

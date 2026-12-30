@@ -16,9 +16,6 @@ import {
   Layers,
 } from 'lucide-react';
 import { useLanguage } from '@/lib/context/LanguageContext';
-import { useTenantSettings } from '@/lib/context/SettingsContext';
-import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
-import { isPlanFeatureAllowed } from '@/lib/planGating';
 import { logAuditAction } from '@/lib/utils/auditLogger';
 import { getCairoDateString, getCairoDate } from '@/lib/utils/dateUtils';
 
@@ -41,8 +38,6 @@ interface KpiUnit {
 
 export default function TargetsTasksPage() {
   const { isRtl } = useLanguage();
-  const { planTier } = useTenantSettings();
-  const kpisAllowed = isPlanFeatureAllowed(planTier, 'kpis');
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -289,11 +284,6 @@ export default function TargetsTasksPage() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-8 space-y-8 overflow-x-hidden">
-        {!kpisAllowed && (
-          <PlanUpgradePrompt feature="kpis" planTier={planTier} isRtl={isRtl} />
-        )}
-        {kpisAllowed && (
-        <>
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -610,8 +600,6 @@ export default function TargetsTasksPage() {
             </div>
           </div>
         </div>
-        </>
-        )}
       </main>
     </div>
   );

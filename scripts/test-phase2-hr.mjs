@@ -1,7 +1,7 @@
 /**
  * Phase 2 unit tests:
  *   - Cairo calendar expiry status / days remaining (no timezone off-by-one)
- *   - plan-tier feature gating with NULL legacy compatibility
+ *   - plan-tier feature access: every plan includes all features; tenant toggles still apply
  *   - guided onboarding checklist completion from real tenant signals
  *
  * Run with: node scripts/test-phase2-hr.mjs
@@ -17,10 +17,11 @@ import {
   summarizeExpiryItems,
 } from '../lib/utils/expiryAlerts.ts';
 import {
+  PLAN_FEATURE_MATRIX,
+  PLAN_FEATURES,
   isLegacyPlanTier,
   isPlanFeatureAllowed,
   isTenantFeatureAvailable,
-  requiredPlanForFeature,
 } from '../lib/planGating.ts';
 import { computeOnboardingChecklist } from '../lib/utils/onboardingChecklist.ts';
 
@@ -116,18 +117,48 @@ runCase('NULL / unknown plan_tier never restricts features (legacy tenants)', ()
   );
 });
 
-runCase('explicit starter/growth/scale/business matrix matches published tier names', () => {
-  assert.equal(isPlanFeatureAllowed('starter', 'expiry_alerts'), true);
-  assert.equal(isPlanFeatureAllowed('starter', 'shifts_roster'), false);
-  assert.equal(isPlanFeatureAllowed('starter', 'bulk_payroll'), false);
-  assert.equal(isPlanFeatureAllowed('starter', 'advances'), false);
-  assert.equal(isPlanFeatureAllowed('growth', 'shifts_roster'), true);
-  assert.equal(isPlanFeatureAllowed('growth', 'kpis'), true);
-  assert.equal(isPlanFeatureAllowed('growth', 'bulk_payroll'), false);
-  assert.equal(isPlanFeatureAllowed('scale', 'bulk_payroll'), true);
-  assert.equal(isPlanFeatureAllowed('business', 'bulk_payroll'), true);
-  assert.equal(requiredPlanForFeature('bulk_payroll'), 'scale');
-  assert.equal(requiredPlanForFeature('shifts_roster'), 'growth');
+runCase('every explicit plan includes every HR feature', () => {
+  for (const tier of ['starter', 'growth', 'scale', 'business']) {
+    for (const feature of PLAN_FEATURES) {
+      assert.equal(isPlanFeatureAllowed(tier, feature), true, `${tier} should include ${feature}`);
+      assert.equal(PLAN_FEATURE_MATRIX[tier][feature], true, `${tier} matrix should enable ${feature}`);
+    }
+  }
+});
+
+runCase('tenant enable_* toggles still hide modules independently of plan tier', () => {
+  assert.equal(
+    isTenantFeatureAvailable({
+      planTier: 'starter',
+      feature: 'shifts_roster',
+      tenantToggleEnabled: true,
+    }),
+    true
+  );
+  assert.equal(
+    isTenantFeatureAvailable({
+      planTier: 'starter',
+      feature: 'shifts_roster',
+      tenantToggleEnabled: false,
+    }),
+    false
+  );
+  assert.equal(
+    isTenantFeatureAvailable({
+      planTier: 'growth',
+      feature: 'advances',
+      tenantToggleEnabled: false,
+    }),
+    false
+  );
+  assert.equal(
+    isTenantFeatureAvailable({
+      planTier: 'scale',
+      feature: 'kpis',
+      tenantToggleEnabled: true,
+    }),
+    true
+  );
 });
 
 runCase('onboarding checklist reads real tenant signals and stays practical', () => {

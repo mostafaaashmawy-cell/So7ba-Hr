@@ -25,7 +25,10 @@ import {
   getActiveSeatAddonSeats,
   getBillingCycleLabel,
   getExpiredSeatAddons,
+  getPlanDifferentiatorsCopy,
+  getPlanInclusionSummary,
   getPlanTierLabel,
+  getPlanTierOptionLabel,
   isPlanTier,
   isSeatAddonExpired,
 } from '@/lib/plans';
@@ -367,6 +370,9 @@ export default function ClientDetailsModal({
             <span className="font-bold text-slate-900 dark:text-white truncate block">
               {getPlanTierLabel(tenant.plan_tier, isRtl)}
             </span>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
+              {getPlanInclusionSummary(tenant.plan_tier, isRtl)}
+            </span>
           </div>
           <div>
             <span className="text-slate-400 text-[10px] uppercase font-bold block">
@@ -421,10 +427,13 @@ export default function ClientDetailsModal({
                 <option value="">{isRtl ? 'باقة قديمة / مخصصة (NULL)' : 'Legacy / Custom (Unset)'}</option>
                 {PLAN_TIER_LIST.map((tier) => (
                   <option key={tier.id} value={tier.id}>
-                    {tier.name} ({isRtl ? tier.seatCapLabelAr : tier.seatCapLabelEn})
+                    {getPlanTierOptionLabel(tier.id, isRtl)}
                   </option>
                 ))}
               </select>
+              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                {getPlanDifferentiatorsCopy(isRtl)}
+              </span>
             </div>
 
             <div>

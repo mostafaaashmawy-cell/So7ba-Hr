@@ -22,8 +22,12 @@ import {
   extraSeatPrice,
   findPendingPlanApplications,
   getActiveSeatAddonSeats,
+  getAllFeaturesIncludedLabel,
   getCairoDateOnly,
   getExpiredSeatAddons,
+  getPlanDifferentiatorsCopy,
+  getPlanInclusionSummary,
+  getPlanTierOptionLabel,
   isFeatureAllowed,
   isSeatAddonExpired,
   normalizeOrderMrr,
@@ -81,6 +85,29 @@ runCase('isFeatureAllowed returns true for all tiers including legacy null', () 
   assert.equal(isFeatureAllowed('growth', 'attendance'), true);
   assert.equal(isFeatureAllowed('business', 'analytics'), true);
   assert.equal(isFeatureAllowed(null, 'leaves'), true);
+});
+
+runCase('plan descriptions keep published seat and WhatsApp AI quotas and include all features', () => {
+  assert.equal(PLAN_TIERS.starter.seatCap, 15);
+  assert.equal(PLAN_TIERS.growth.seatCap, 50);
+  assert.equal(PLAN_TIERS.scale.seatCap, 100);
+  assert.equal(PLAN_TIERS.business.seatCap, null);
+  assert.equal(PLAN_TIERS.starter.aiMonthlyRequests, 30);
+  assert.equal(PLAN_TIERS.growth.aiMonthlyRequests, 100);
+  assert.equal(PLAN_TIERS.scale.aiMonthlyRequests, 200);
+  assert.equal(PLAN_TIERS.business.aiMonthlyRequests, 200);
+  assert.match(PLAN_TIERS.starter.aiRequestsLabelEn, /30 WhatsApp AI assistant requests/);
+  assert.match(PLAN_TIERS.growth.aiRequestsLabelEn, /100 WhatsApp AI assistant requests/);
+  assert.match(PLAN_TIERS.scale.aiRequestsLabelEn, /200 WhatsApp AI assistant requests/);
+  assert.match(PLAN_TIERS.business.aiRequestsLabelEn, /200\+ WhatsApp AI assistant requests/);
+  assert.match(getPlanTierOptionLabel('starter', false), /All features included/);
+  assert.match(getPlanTierOptionLabel('starter', false), /Up to 15 employees/);
+  assert.match(getPlanTierOptionLabel('growth', true), /جميع الميزات مشمولة/);
+  assert.match(getPlanInclusionSummary('scale', false), /Up to 100 employees/);
+  assert.match(getPlanInclusionSummary(null, false), /All features included/);
+  assert.equal(getAllFeaturesIncludedLabel(false), 'All features included');
+  assert.match(getPlanDifferentiatorsCopy(false), /employee count/);
+  assert.match(getPlanDifferentiatorsCopy(true), /عدد الموظفين/);
 });
 
 // 2. Subscription order totals (default + custom promotional unit prices + max_employees)

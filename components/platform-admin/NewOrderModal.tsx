@@ -25,6 +25,8 @@ import {
   extraSeatPrice,
   getActiveSeatAddonSeats,
   getCairoDateOnly,
+  getPlanDifferentiatorsCopy,
+  getPlanTierOptionLabel,
   isPlanTier,
   seatCap,
 } from '@/lib/plans';
@@ -569,10 +571,13 @@ export default function NewOrderModal({
                   >
                     {PLAN_TIER_LIST.map((tier) => (
                       <option key={tier.id} value={tier.id}>
-                        {tier.name} — {isRtl ? tier.seatCapLabelAr : tier.seatCapLabelEn}
+                        {getPlanTierOptionLabel(tier.id, isRtl)}
                       </option>
                     ))}
                   </select>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    {getPlanDifferentiatorsCopy(isRtl)}
+                  </span>
                 </div>
 
                 <div>

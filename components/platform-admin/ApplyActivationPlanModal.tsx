@@ -16,6 +16,7 @@ import {
   PendingPlanApplication,
   computeApplyPlanExecution,
   getBillingCycleLabel,
+  getPlanInclusionSummary,
   getPlanTierLabel,
   seatCap,
 } from '@/lib/plans';
@@ -221,6 +222,14 @@ export default function ApplyActivationPlanModal({
                 • {getBillingCycleLabel(application.targetCycle, isRtl)}
               </span>
             </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {getPlanInclusionSummary(
+                application.tenantNeedsPlan
+                  ? application.targetPlanTier
+                  : application.tenant.plan_tier,
+                isRtl
+              )}
+            </p>
             <div className="flex items-center justify-between">
               <span className="text-slate-500">{isRtl ? 'الحد الحالي للمقاعد:' : 'Current max seats:'}</span>
               <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">
