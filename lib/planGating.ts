@@ -1,11 +1,14 @@
 /**
  * Single source of truth for plan-tier feature access.
  *
- * CRITICAL LEGACY RULE: when `plan_tier` is NULL / unknown (legacy or custom
- * tenants such as production client صحبة وعيلة and test tenant Ashmawy Org),
- * no feature is restricted. Existing `tenant_settings.enable_*` flags still apply.
+ * Owner decision (31 Dec 2026): every HumAi HR plan includes ALL features.
+ * Plans differ only by employee seat limit (`tenants.max_employees`) and the
+ * WhatsApp AI assistant monthly request quota.
  *
- * Explicit tiers match `tenants.plan_tier`: starter | growth | scale | business.
+ * Explicit tiers (`starter` | `growth` | `scale` | `business`) and legacy
+ * `plan_tier = NULL` / unknown tenants all receive every feature.
+ * Existing `tenant_settings.enable_*` flags still apply and remain the
+ * company admin's module on/off switches.
  */
 
 export type PlanTierName = 'starter' | 'growth' | 'scale' | 'business';
@@ -29,41 +32,23 @@ export const PLAN_FEATURES: PlanFeature[] = [
   'kpis',
 ];
 
+const ALL_FEATURES_ENABLED: Record<PlanFeature, boolean> = {
+  shifts_roster: true,
+  bulk_payroll: true,
+  expiry_alerts: true,
+  advances: true,
+  kpis: true,
+};
+
 /**
- * Advanced modules unlocked per explicit tier.
- * Starter keeps core HR (attendance, leaves, single payroll, directory) plus
- * compliance expiry alerts. Growth adds workforce operations. Scale/Business
- * add bulk payroll and bank CSV.
+ * Every explicit tier includes the full HR feature set.
+ * Seat caps and WhatsApp AI quotas live in `lib/plans.ts`.
  */
 export const PLAN_FEATURE_MATRIX: Record<PlanTierName, Record<PlanFeature, boolean>> = {
-  starter: {
-    shifts_roster: false,
-    bulk_payroll: false,
-    expiry_alerts: true,
-    advances: false,
-    kpis: false,
-  },
-  growth: {
-    shifts_roster: true,
-    bulk_payroll: false,
-    expiry_alerts: true,
-    advances: true,
-    kpis: true,
-  },
-  scale: {
-    shifts_roster: true,
-    bulk_payroll: true,
-    expiry_alerts: true,
-    advances: true,
-    kpis: true,
-  },
-  business: {
-    shifts_roster: true,
-    bulk_payroll: true,
-    expiry_alerts: true,
-    advances: true,
-    kpis: true,
-  },
+  starter: { ...ALL_FEATURES_ENABLED },
+  growth: { ...ALL_FEATURES_ENABLED },
+  scale: { ...ALL_FEATURES_ENABLED },
+  business: { ...ALL_FEATURES_ENABLED },
 };
 
 export function isLegacyPlanTier(planTier: string | null | undefined): boolean {
@@ -74,66 +59,14 @@ export function isPlanFeatureAllowed(
   planTier: string | null | undefined,
   feature: PlanFeature
 ): boolean {
-  if (isLegacyPlanTier(planTier)) return true;
-  return PLAN_FEATURE_MATRIX[planTier as PlanTierName][feature] === true;
-}
-
-export function requiredPlanForFeature(feature: PlanFeature): PlanTierName {
-  if (PLAN_FEATURE_MATRIX.starter[feature]) return 'starter';
-  if (PLAN_FEATURE_MATRIX.growth[feature]) return 'growth';
-  if (PLAN_FEATURE_MATRIX.scale[feature]) return 'scale';
-  return 'business';
-}
-
-export function planFeatureLabel(feature: PlanFeature, isRtl: boolean): string {
-  switch (feature) {
-    case 'shifts_roster':
-      return isRtl ? 'الورديات وجداول الدوام' : 'Shifts & Roster';
-    case 'bulk_payroll':
-      return isRtl ? 'مسير الرواتب الجماعي وملف البنك' : 'Bulk Payroll & Bank CSV';
-    case 'expiry_alerts':
-      return isRtl ? 'تنبيهات انتهاء المستندات والعقود' : 'Expiry Alerts';
-    case 'advances':
-      return isRtl ? 'السلف' : 'Salary Advances';
-    case 'kpis':
-      return isRtl ? 'الأهداف ومؤشرات الأداء' : 'KPIs & Targets';
-    default:
-      return feature;
-  }
-}
-
-export function upgradePromptCopy(
-  feature: PlanFeature,
-  planTier: string | null | undefined,
-  isRtl: boolean
-): { title: string; body: string; badge: string } {
-  const featureLabel = planFeatureLabel(feature, isRtl);
-  const needed = requiredPlanForFeature(feature);
-  const neededLabel = needed.charAt(0).toUpperCase() + needed.slice(1);
-  const current = isLegacyPlanTier(planTier)
-    ? isRtl
-      ? 'باقة قديمة / مخصصة'
-      : 'Legacy / Custom'
-    : String(planTier);
-
-  if (isRtl) {
-    return {
-      badge: `يتطلب ${neededLabel}`,
-      title: `${featureLabel} غير متاحة في باقة ${current}`,
-      body: `هذه الوحدة متاحة بدءاً من باقة ${neededLabel}. تواصل مع إدارة المنصة لترقية الاشتراك. لن يتم إخفاء بياناتك الحالية.`,
-    };
-  }
-
-  return {
-    badge: `Requires ${neededLabel}`,
-    title: `${featureLabel} is not included in the ${current} plan`,
-    body: `This module is available from the ${neededLabel} plan. Contact the platform owner to upgrade. Your existing records stay intact.`,
-  };
+  void planTier;
+  void feature;
+  return true;
 }
 
 /**
- * Combined gate: plan tier first, then the tenant's own enable_* toggle.
- * Legacy NULL tiers skip plan restrictions and only honor tenant settings.
+ * Combined gate: plan features are always included; the tenant's own
+ * `enable_*` toggle remains the module on/off switch.
  */
 export function isTenantFeatureAvailable(params: {
   planTier: string | null | undefined;

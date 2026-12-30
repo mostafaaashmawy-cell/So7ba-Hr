@@ -24,9 +24,7 @@ import HomeTaskAnalytics from '@/components/dashboard/HomeTaskAnalytics';
 import { getRequestLanguage } from '@/lib/i18n/requestLanguage';
 import GuidedOnboardingChecklist from '@/components/admin/GuidedOnboardingChecklist';
 import ExpiryAlertsPanel from '@/components/admin/ExpiryAlertsPanel';
-import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
 import { collectTenantExpiries } from '@/lib/utils/expiryAlerts';
-import { isPlanFeatureAllowed } from '@/lib/planGating';
 import {
   Wand2,
   DollarSign,
@@ -126,7 +124,7 @@ export default async function SuperAdminDashboardPage() {
   // Fetch Tenant Company Info
   const { data: tenantData } = await supabase
     .from('tenants')
-    .select('name, plan_tier')
+    .select('name')
     .eq('id', admin.tenant_id)
     .maybeSingle();
 
@@ -203,13 +201,9 @@ export default async function SuperAdminDashboardPage() {
 
   const settings = tenantSettings as TenantSettings | null;
   const tenantAdvanceBudget = Number(settings?.max_monthly_tenant_advance_budget || 0);
-  const planTier = tenantData?.plan_tier ?? null;
-  const expiryAlertsAllowed = isPlanFeatureAllowed(planTier, 'expiry_alerts');
 
   try {
-    if (expiryAlertsAllowed) {
-      await supabase.rpc('generate_expiry_alerts', { p_tenant_id: admin.tenant_id });
-    }
+    await supabase.rpc('generate_expiry_alerts', { p_tenant_id: admin.tenant_id });
   } catch (err) {
     console.warn('Expiry alert generation skipped:', err);
   }
@@ -264,11 +258,7 @@ export default async function SuperAdminDashboardPage() {
           payrollCount={payrollCount || 0}
         />
 
-        {expiryAlertsAllowed ? (
-          <ExpiryAlertsPanel items={expiryItems} isRtl={isRtl} compact />
-        ) : (
-          <PlanUpgradePrompt feature="expiry_alerts" planTier={planTier} isRtl={isRtl} />
-        )}
+        <ExpiryAlertsPanel items={expiryItems} isRtl={isRtl} compact />
 
         {/* Executive Risk & Governance Bar */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -54,10 +54,7 @@ import DocumentUploader from '@/components/common/DocumentUploader';
 import TenantSeatStatusCard, { TenantSeatStatusInfo } from '@/components/common/TenantSeatStatusCard';
 import { canonicalEmployeeDocumentRef } from '@/lib/supabase/employeeDocuments';
 import ExpiryAlertsPanel from '@/components/admin/ExpiryAlertsPanel';
-import PlanUpgradePrompt from '@/components/common/PlanUpgradePrompt';
 import { collectTenantExpiries } from '@/lib/utils/expiryAlerts';
-import { isPlanFeatureAllowed } from '@/lib/planGating';
-import { useTenantSettings } from '@/lib/context/SettingsContext';
 
 const MILITARY_STATUS_OPTIONS: { value: MilitaryStatus; labelEn: string; labelAr: string }[] = [
   { value: 'completed', labelEn: 'Completed (أدى الخدمة)', labelAr: 'أدى الخدمة العسكرية' },
@@ -199,7 +196,6 @@ const emptyForm: EditFormState = {
 export default function EmployeeDirectoryPage() {
   const router = useRouter();
   const { isRtl } = useLanguage();
-  const { planTier } = useTenantSettings();
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -879,28 +875,24 @@ export default function EmployeeDirectoryPage() {
         )}
 
         {isSuperAdmin && (
-          isPlanFeatureAllowed(planTier, 'expiry_alerts') ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowExpiryPanel((prev) => !prev)}
-                className="text-[11px] font-bold text-slate-500 hover:text-emerald-700"
-              >
-                {showExpiryPanel
-                  ? isRtl
-                    ? 'إخفاء تنبيهات الانتهاء'
-                    : 'Hide expiry alerts'
-                  : isRtl
-                  ? 'عرض تنبيهات الانتهاء'
-                  : 'Show expiry alerts'}
-              </button>
-              {showExpiryPanel && (
-                <ExpiryAlertsPanel items={collectTenantExpiries(users)} isRtl={isRtl} />
-              )}
-            </div>
-          ) : (
-            <PlanUpgradePrompt feature="expiry_alerts" planTier={planTier} isRtl={isRtl} />
-          )
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowExpiryPanel((prev) => !prev)}
+              className="text-[11px] font-bold text-slate-500 hover:text-emerald-700"
+            >
+              {showExpiryPanel
+                ? isRtl
+                  ? 'إخفاء تنبيهات الانتهاء'
+                  : 'Hide expiry alerts'
+                : isRtl
+                ? 'عرض تنبيهات الانتهاء'
+                : 'Show expiry alerts'}
+            </button>
+            {showExpiryPanel && (
+              <ExpiryAlertsPanel items={collectTenantExpiries(users)} isRtl={isRtl} />
+            )}
+          </div>
         )}
 
         {msg && !isModalOpen && (

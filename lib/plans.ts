@@ -3,14 +3,15 @@
  * seat add-on order totals, MRR normalization, and subscription standing / grace rules.
  *
  * Published pricing (aligned with humai-hr.com):
- *   - Starter:  up to 15 seats   —  600 EGP/month or  6,000 EGP/year — 30 AI requests/mo
- *   - Growth:   up to 50 seats   — 1,200 EGP/month or 12,000 EGP/year — 100 AI requests/mo
- *   - Scale:    up to 100 seats  — 2,000 EGP/month or 20,000 EGP/year — 200 AI requests/mo
- *   - Business: 100+ seats       — custom price (null)                — 200+ AI requests/mo
+ *   - Starter:  up to 15 seats   —  600 EGP/month or  6,000 EGP/year — 30 WhatsApp AI requests/mo
+ *   - Growth:   up to 50 seats   — 1,200 EGP/month or 12,000 EGP/year — 100 WhatsApp AI requests/mo
+ *   - Scale:    up to 100 seats  — 2,000 EGP/month or 20,000 EGP/year — 200 WhatsApp AI requests/mo
+ *   - Business: 100+ seats       — custom price (null)                — 200+ WhatsApp AI requests/mo
  *   - Annual = pay 10 months, get 12.
  *   - Extra employee above tier cap: 50 EGP/month or 500 EGP/year (editable per order).
  *   - All 10 Blueprints (PDF guides) included on every plan; Priority support from Growth+.
- *   - Full HR software module set is identical across every tier.
+ *   - Every plan includes ALL HR features. Plans differ only by employee seat
+ *     limit and WhatsApp AI assistant monthly requests.
  */
 
 export type PlanTier = 'starter' | 'growth' | 'scale' | 'business';
@@ -56,8 +57,8 @@ export const PLAN_TIERS: Record<PlanTier, PlanTierDefinition> = {
     monthlyPriceEgp: 600,
     annualPriceEgp: 6000,
     aiMonthlyRequests: 30,
-    aiRequestsLabelEn: '30 AI requests / month',
-    aiRequestsLabelAr: '30 طلب ذكاء اصطناعي / شهرياً',
+    aiRequestsLabelEn: '30 WhatsApp AI assistant requests / month',
+    aiRequestsLabelAr: '30 طلب لمساعد واتساب الذكي / شهرياً',
     blueprintsCount: 10,
     prioritySupport: false,
   },
@@ -72,8 +73,8 @@ export const PLAN_TIERS: Record<PlanTier, PlanTierDefinition> = {
     monthlyPriceEgp: 1200,
     annualPriceEgp: 12000,
     aiMonthlyRequests: 100,
-    aiRequestsLabelEn: '100 AI requests / month',
-    aiRequestsLabelAr: '100 طلب ذكاء اصطناعي / شهرياً',
+    aiRequestsLabelEn: '100 WhatsApp AI assistant requests / month',
+    aiRequestsLabelAr: '100 طلب لمساعد واتساب الذكي / شهرياً',
     blueprintsCount: 10,
     prioritySupport: true,
   },
@@ -88,8 +89,8 @@ export const PLAN_TIERS: Record<PlanTier, PlanTierDefinition> = {
     monthlyPriceEgp: 2000,
     annualPriceEgp: 20000,
     aiMonthlyRequests: 200,
-    aiRequestsLabelEn: '200 AI requests / month',
-    aiRequestsLabelAr: '200 طلب ذكاء اصطناعي / شهرياً',
+    aiRequestsLabelEn: '200 WhatsApp AI assistant requests / month',
+    aiRequestsLabelAr: '200 طلب لمساعد واتساب الذكي / شهرياً',
     blueprintsCount: 10,
     prioritySupport: true,
   },
@@ -104,8 +105,8 @@ export const PLAN_TIERS: Record<PlanTier, PlanTierDefinition> = {
     monthlyPriceEgp: null,
     annualPriceEgp: null,
     aiMonthlyRequests: 200,
-    aiRequestsLabelEn: '200+ AI requests / month',
-    aiRequestsLabelAr: '+200 طلب ذكاء اصطناعي / شهرياً',
+    aiRequestsLabelEn: '200+ WhatsApp AI assistant requests / month',
+    aiRequestsLabelAr: '+200 طلب لمساعد واتساب الذكي / شهرياً',
     blueprintsCount: 10,
     prioritySupport: true,
   },
@@ -136,6 +137,47 @@ export function getPlanTierLabel(tier: PlanTier | string | null | undefined, isR
     return isRtl ? PLAN_TIERS[tier].labelAr : PLAN_TIERS[tier].labelEn;
   }
   return isRtl ? 'باقة قديمة / مخصصة' : 'Legacy / Custom';
+}
+
+/** Shared copy: every plan includes the full HR feature set. */
+export function getAllFeaturesIncludedLabel(isRtl: boolean): string {
+  return isRtl ? 'جميع الميزات مشمولة' : 'All features included';
+}
+
+/**
+ * Owner model: plans differ only by employee seats and WhatsApp AI assistant quota.
+ */
+export function getPlanDifferentiatorsCopy(isRtl: boolean): string {
+  return isRtl
+    ? 'كل الباقات تشمل جميع الميزات. الفرق بينها هو عدد الموظفين وعدد طلبات مساعد واتساب الذكي شهرياً.'
+    : 'Every plan includes all features. Plans differ only by employee count and monthly WhatsApp AI assistant requests.';
+}
+
+/**
+ * Compact bilingual plan summary used in platform-admin selectors and tenant seat cards.
+ * Example: "Starter — All features included · Up to 15 employees · 30 WhatsApp AI assistant requests / month"
+ */
+export function getPlanTierOptionLabel(tier: PlanTier, isRtl: boolean): string {
+  const def = PLAN_TIERS[tier];
+  const name = isRtl ? def.labelAr : def.labelEn;
+  const seats = isRtl ? def.seatCapLabelAr : def.seatCapLabelEn;
+  const ai = isRtl ? def.aiRequestsLabelAr : def.aiRequestsLabelEn;
+  return `${name} — ${getAllFeaturesIncludedLabel(isRtl)} · ${seats} · ${ai}`;
+}
+
+export function getPlanInclusionSummary(
+  tier: PlanTier | string | null | undefined,
+  isRtl: boolean
+): string {
+  if (!isPlanTier(tier)) {
+    return isRtl
+      ? `${getAllFeaturesIncludedLabel(true)}. حدود المقاعد وطلبات مساعد واتساب الذكي تتبع الباقة المخصصة.`
+      : `${getAllFeaturesIncludedLabel(false)}. Seat and WhatsApp AI assistant quotas follow the assigned custom plan.`;
+  }
+  const def = PLAN_TIERS[tier];
+  const seats = isRtl ? def.seatCapLabelAr : def.seatCapLabelEn;
+  const ai = isRtl ? def.aiRequestsLabelAr : def.aiRequestsLabelEn;
+  return `${getAllFeaturesIncludedLabel(isRtl)} · ${seats} · ${ai}`;
 }
 
 export function getBillingCycleLabel(cycle: string | null | undefined, isRtl: boolean): string {
@@ -192,8 +234,8 @@ export function getExtraSeatPriceSummary(isRtl: boolean): string {
 
 /**
  * Documented feature-gating extension point.
- * In HumAi's published pricing, the full HR software system is identical across every tier
- * (only seat cap, AI assistant request allowance, and support level differ).
+ * Every published plan includes the full HR software system.
+ * Plans differ only by seat cap and WhatsApp AI assistant request allowance.
  * Per-tenant module toggles remain controlled by `tenant_settings.enable_*`.
  */
 export function isFeatureAllowed(

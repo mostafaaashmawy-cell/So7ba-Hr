@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { TenantRecord, SubscriptionOrderRecord } from '@/lib/types/database';
 import { exportToCSV } from '@/lib/utils/csvExport';
-import { getBillingCycleLabel, getExpiredSeatAddons, getPlanTierLabel } from '@/lib/plans';
+import { getBillingCycleLabel, getExpiredSeatAddons, getPlanInclusionSummary, getPlanTierLabel } from '@/lib/plans';
 import { useLanguage } from '@/lib/context/LanguageContext';
 
 interface ClientsTabProps {
@@ -321,6 +321,9 @@ export default function ClientsTab({
                       <td className="py-3.5 px-4">
                         <span className="font-extrabold text-slate-900 dark:text-slate-100 text-[11px] block">
                           {getPlanTierLabel(t.plan_tier, isRtl)}
+                        </span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                          {getPlanInclusionSummary(t.plan_tier, isRtl)}
                         </span>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
                           {getBillingCycleLabel(t.subscription_plan, isRtl)} •{' '}
